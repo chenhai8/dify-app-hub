@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { CloudUploadOutlined, LinkOutlined } from '@ant-design/icons'
+import { CloudUploadOutlined, LinkOutlined, LoadingOutlined } from '@ant-design/icons'
 import { Attachments, AttachmentsProps, Sender } from '@ant-design/x'
 import { IFile } from '@/lib/api'
 import { useDifyChatStore } from '@/lib/core'
@@ -55,6 +55,11 @@ export const MessageSender = (props: IMessageSenderProps) => {
 	const [open, setOpen] = useState(false)
 	const [files, setFiles] = useState<GetProp<AttachmentsProps, 'items'>>([])
 	const [fileIdMap, setFileIdMap] = useState<Map<string, string>>(new Map())
+	const previewUrls = useRef(new Map<string, string>())
+	useEffect(() => () => {
+		previewUrls.current.forEach(url => URL.revokeObjectURL(url))
+		previewUrls.current.clear()
+	}, [])
 	const recordedChunks = useRef<Blob[]>([])
 	const [audio2TextLoading, setAudio2TextLoading] = useState(false)
 	const attachmentsRef = useRef<GetRef<typeof Attachments>>(null)
@@ -101,67 +106,48 @@ export const MessageSender = (props: IMessageSenderProps) => {
 	}, [currentApp?.parameters?.file_upload])
 
 	const handleUpload = async (file: RcFile) => {
-		const prevFiles = [...files]
-
-		const fileBaseInfo: GetProp<AttachmentsProps, 'items'>[number] = {
-			uid: file.uid,
-			name: file.name,
-			status: 'uploading',
-			size: file.size,
-			type: file.type,
-			originFileObj: file,
+		const ext = getFileExtByName(file.name)?.toLowerCase()
+		if (allowedFileTypes.length > 0 && !allowedFileTypes.includes(ext!)) {
+			message.error(`不支持的文件类型: ${ext}`)
+			return
 		}
-
-		// 模拟上传进度
-		const mockLoadingProgress = () => {
-			let percent = 0
-			setFiles([
-				...prevFiles,
-				{
-					...fileBaseInfo,
-					percent: percent,
-				},
-			])
-			const interval = setInterval(() => {
-				if (percent >= 99) {
-					clearInterval(interval)
-					return
-				}
-				percent = percent + 1
-				setFiles([
-					...prevFiles,
-					{
-						...fileBaseInfo,
-						percent,
-					},
-				])
-			}, 100)
-			return {
-				clear: () => clearInterval(interval),
-			}
-		}
-		const { clear } = mockLoadingProgress()
-
-		const result = await difyApi!.uploadFile(file)
-		clear()
-		setFiles([
-			...prevFiles,
-			{
-				...fileBaseInfo,
-				percent: 100,
-				status: 'done',
-			},
-		])
-		setFileIdMap(prevMap => {
-			const nextMap = new Map(prevMap)
-			nextMap.set(file.uid, result.id)
-			return nextMap
+		const uid = file.uid || `paste-${Date.now()}-${Math.random().toString(36).slice(2)}`
+		const previewUrl = URL.createObjectURL(file)
+		previewUrls.current.set(uid, previewUrl)
+		// 使用本地地址预览，避免附件组件反复读取原始图片后才渲染列表
+		flushSync(() => {
+			setOpen(true)
+			setFiles(previous => [...previous, {
+				uid, name: file.name, size: file.size, type: file.type,
+				status: 'uploading', description: '正在上传…',
+				thumbUrl: file.type.startsWith('image/') ? previewUrl : undefined,
+			}])
 		})
+		try {
+			const result = await difyApi!.uploadFile(file)
+			if (!result?.id) throw new Error('上传接口未返回文件标识')
+			if (!previewUrls.current.has(uid)) return
+			setFileIdMap(previous => new Map(previous).set(uid, result.id))
+			setFiles(previous => previous.map(item => item.uid === uid
+				? { ...item, status: 'done', description: '上传完成' } : item))
+		} catch (error) {
+			if (!previewUrls.current.has(uid)) return
+			console.error('文件上传失败', error)
+			setFiles(previous => previous.map(item => item.uid === uid
+				? { ...item, status: 'error', description: '上传失败，请移除后重试' } : item))
+			message.error('文件上传失败，请移除附件后重试')
+		}
 	}
 
 	const senderHeader = (
 		<Sender.Header
-			title="上传文件"
+			title={
+				<span role="status" aria-live="polite">
+					{files.some(file => file.status === 'uploading')
+						? <><LoadingOutlined spin /> 正在上传文件…</>
+						: files.some(file => file.status === 'error') ? '文件上传失败，请重试' : '上传文件'}
+				</span>
+			}
 			open={open}
 			onOpenChange={setOpen}
 			styles={{
@@ -172,17 +158,8 @@ export const MessageSender = (props: IMessageSenderProps) => {
 		>
 			<Attachments
 				ref={attachmentsRef}
-				beforeUpload={async file => {
-					// 校验文件类型
-					// 自定义上传
-					const ext = getFileExtByName(file.name)
-					// 校验文件类型
-					if (allowedFileTypes.length > 0 && !allowedFileTypes.includes(ext!)) {
-						message.error(`不支持的文件类型: ${ext}`)
-						return false
-					}
-
-					handleUpload(file)
+				beforeUpload={file => {
+					void handleUpload(file)
 					return false
 				}}
 				items={files}
@@ -204,6 +181,14 @@ export const MessageSender = (props: IMessageSenderProps) => {
 				}
 				getDropContainer={() => senderRef.current?.nativeElement}
 				onRemove={file => {
+					const url = previewUrls.current.get(file.uid)
+					if (url) URL.revokeObjectURL(url)
+					previewUrls.current.delete(file.uid)
+					setFileIdMap(previous => {
+						const next = new Map(previous)
+						next.delete(file.uid)
+						return next
+					})
 					setFiles(prev => {
 						return prev.filter(item => {
 							return item.uid !== file.uid
@@ -327,12 +312,7 @@ export const MessageSender = (props: IMessageSenderProps) => {
 								message.warning('暂不支持一次性上传多个文件，请逐个上传')
 								return
 							}
-							// 如果附件面板是关闭状态，则打开
-							if (!open) {
-								// 强制更新 立即打开 Attachments 面板，以供获取 attachmentsRef
-								flushSync(() => setOpen(true))
-							}
-							attachmentsRef.current?.upload(firstFile)
+							void handleUpload(firstFile as RcFile)
 						}
 					: undefined
 			}
@@ -362,6 +342,9 @@ export const MessageSender = (props: IMessageSenderProps) => {
 						}) || [],
 				})
 				setContent('')
+				previewUrls.current.forEach(url => URL.revokeObjectURL(url))
+				previewUrls.current.clear()
+				setFileIdMap(new Map())
 				setFiles([])
 				setOpen(false)
 			}}

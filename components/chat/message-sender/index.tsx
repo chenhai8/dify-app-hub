@@ -318,10 +318,11 @@ export const MessageSender = (props: IMessageSenderProps) => {
 			loading={isRequesting}
 			disabled={disabled || audio2TextLoading}
 			className={className}
-			// @ts-expect-error FIXME: antd Upload onPasteFile 类型兼容
 			onPasteFile={
 				enableFileUpload
-					? (firstFile: any, files: any) => {
+					? (files: FileList) => {
+							const firstFile = files.item(0)
+							if (!firstFile) return
 							if (files?.length > 1) {
 								message.warning('暂不支持一次性上传多个文件，请逐个上传')
 								return

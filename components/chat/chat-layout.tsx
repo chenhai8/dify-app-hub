@@ -3,7 +3,6 @@ import {
 	MenuOutlined,
 	MinusCircleOutlined,
 	PlusCircleOutlined,
-	PlusOutlined,
 } from '@ant-design/icons'
 import { IConversationItem } from '@/lib/core'
 import { IDifyAppItem, useDifyChatStore } from '@/lib/core'
@@ -502,21 +501,17 @@ export default function ChatLayout(props: IChatLayoutProps) {
 								{sidebarOpen ? (
 									<>
 										{currentApp.config.info ? <AppInfo /> : null}
-										<div className="mx-4 flex justify-end">{searchButton}</div>
-										{/* 添加会话 */}
-										{currentApp ? (
+										<div className="mx-4 mt-3 flex shrink-0 items-center gap-2">
 											<Button
 												disabled={disableNewButton}
-												onClick={() => {
-													onAddConversation()
-												}}
-												type="default"
-												className="border-theme text-theme-text mx-4 mt-3 h-10 rounded-lg border border-solid leading-10"
-												icon={<PlusOutlined className="" />}
+												onClick={onAddConversation}
+												className="border-theme text-theme-text min-w-0 flex-1 !rounded-lg"
+												icon={<Plus size={16} strokeWidth={1.75} aria-hidden="true" />}
 											>
 												{t('chat.new_chat')}
 											</Button>
-										) : null}
+											{searchButton}
+										</div>
 										{/* 🌟 对话管理 */}
 										<div className="mt-3 min-h-0 flex-1 overflow-y-auto px-4">
 											{conversationListWithEmpty}

@@ -67,7 +67,7 @@ export default function WorkflowLogs(props: IWorkflowLogsProps) {
 	return (
 		<div className={`${className || ''}`}>
 			<TreeView>
-				<TreeItem defaultOpen={status === 'running'}>
+				<TreeItem>
 					<TreeItemTrigger>
 						<span className="flex items-center gap-2">
 							{statusIcon}

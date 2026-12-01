@@ -366,6 +366,9 @@ export class DifyApi {
 	/**
 	 * 获取文件预览
 	 */
+	getFilePreviewUrl = (fileId: string) =>
+		`${PLATFORM_API_BASE}/${encodeURIComponent(this.options.appId)}/files/${encodeURIComponent(fileId)}/preview`
+
 	filePreview = async (params: { file_id: string; as_attachment?: boolean }) => {
 		return this.baseRequest.baseRequest(
 			`/files/${params.file_id}/preview${params.as_attachment ? '?as_attachment=true' : ''}`,

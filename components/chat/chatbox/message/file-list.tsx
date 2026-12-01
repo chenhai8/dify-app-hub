@@ -62,50 +62,39 @@ export default function MessageFileList(props: IMessageFileListProps) {
 		const appApiBase = currentApp?.config.requestConfig.apiBase || ''
 		return (
 			filesInProps?.map(item => {
-				const newUrl = completeFileUrl(item.url, appApiBase)
+				const sourceUrl = completeFileUrl(item.url, appApiBase)
+				const previewUrl = item.belongs_to === 'user' && item.upload_file_id
+					? difyApi?.getFilePreviewUrl(item.upload_file_id)
+					: undefined
 				return {
 					...item,
-					url: newUrl,
+					url: sourceUrl || previewUrl || '',
 				}
 			}) || []
 		)
-	}, [filesInProps, currentApp])
+	}, [filesInProps, currentApp, difyApi])
 
 	if (!filesInProps?.length) {
 		return null
 	}
 
-	const isAllImages = files.every(item => item.type === 'image' && item.url)
 
-	// 如果所有文件都是图片，则直接展示图片列表
-	if (isAllImages) {
-		return (
-			<div className="flex flex-wrap">
-				{files.map((item: IMessageFileItem) => {
+	return (
+		<>
+			{files.map((item: IMessageFileItem) => {
+				if (item.type === 'image' && item.url) {
 					return (
 						<PhotoProvider key={item.id}>
 							<PhotoView src={item.url}>
 								<img
 									src={item.url}
-									key={item.id}
 									alt={item.filename}
-									className="mr-2 h-24 w-24 cursor-zoom-in rounded-lg"
-									style={{
-										objectFit: 'cover',
-									}}
+									className="mr-2 h-24 w-24 cursor-zoom-in rounded-lg object-cover"
 								/>
 							</PhotoView>
 						</PhotoProvider>
 					)
-				})}
-			</div>
-		)
-	}
-
-	// 如果存在非图片文件，则展示文件列表
-	return (
-		<>
-			{files.map((item: IMessageFileItem) => {
+				}
 				return (
 					<a
 						title="点击下载文件"

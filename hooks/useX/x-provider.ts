@@ -11,6 +11,7 @@ import {
 	IFile,
 	IHumanInputRequiredEvent,
 	IMessageFileItem,
+	MessageFileBelongsToEnum,
 	IWorkflowNode,
 } from '@/lib/api'
 import { Roles } from '@/lib/core'
@@ -96,12 +97,29 @@ export class CustomProvider<
 		} as Input
 	}
 	transformLocalMessage(requestParams: Partial<Input>): ChatMessage {
-		console.log('enter transformLocalMessage', requestParams)
+		const files: IMessageFileItem[] = (requestParams.files ?? []).flatMap(file => {
+			const uploadId = file.transfer_method === 'local_file' ? file.upload_file_id : undefined
+			const url = file.transfer_method === 'remote_url' ? file.url ?? '' : ''
+			if (!uploadId && !url) return []
+			return [{
+				id: uploadId || url,
+				filename: 'name' in file && typeof file.name === 'string' ? file.name : '附件',
+				type: file.type,
+				url,
+				mime_type: 'mime_type' in file && typeof file.mime_type === 'string' ? file.mime_type : '',
+				size: 'size' in file && typeof file.size === 'number' ? file.size : 0,
+				transfer_method: file.transfer_method,
+				belongs_to: MessageFileBelongsToEnum.user,
+				upload_file_id: uploadId,
+			}]
+		})
 		return {
 			content: requestParams.query,
 			role: Roles.USER,
+			files,
 		} as unknown as ChatMessage
 	}
+
 	private async setWorkflowDataStorage({
 		conversationId,
 		messageId,

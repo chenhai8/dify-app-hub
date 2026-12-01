@@ -53,6 +53,7 @@ export const MessageSender = (props: IMessageSenderProps) => {
 	const currentApp = useDifyChatStore(s => s.currentApp)
 	const [content, setContent] = useState('')
 	const [open, setOpen] = useState(false)
+	const [readingClipboard, setReadingClipboard] = useState(false)
 	const [files, setFiles] = useState<GetProp<AttachmentsProps, 'items'>>([])
 	const [fileIdMap, setFileIdMap] = useState<Map<string, string>>(new Map())
 	const previewUrls = useRef(new Map<string, string>())
@@ -117,6 +118,7 @@ export const MessageSender = (props: IMessageSenderProps) => {
 		// 使用本地地址预览，避免附件组件反复读取原始图片后才渲染列表
 		flushSync(() => {
 			setOpen(true)
+			setReadingClipboard(false)
 			setFiles(previous => [...previous, {
 				uid, name: file.name, size: file.size, type: file.type,
 				status: 'uploading', description: '正在上传…',
@@ -124,6 +126,9 @@ export const MessageSender = (props: IMessageSenderProps) => {
 			}])
 		})
 		try {
+			// 先让浏览器绘制附件，再开始上传，避免快速请求吞掉中间状态
+			await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+			if (!previewUrls.current.has(uid)) return
 			const result = await difyApi!.uploadFile(file)
 			if (!result?.id) throw new Error('上传接口未返回文件标识')
 			if (!previewUrls.current.has(uid)) return
@@ -139,65 +144,45 @@ export const MessageSender = (props: IMessageSenderProps) => {
 		}
 	}
 
-	const senderHeader = (
-		<Sender.Header
-			title={
+	const removeAttachment = (uid: string) => {
+		const url = previewUrls.current.get(uid)
+		if (url) URL.revokeObjectURL(url)
+		previewUrls.current.delete(uid)
+		setFileIdMap(previous => { const next = new Map(previous); next.delete(uid); return next })
+		setFiles(previous => previous.filter(file => file.uid !== uid))
+	}
+
+	const senderHeader = (open || readingClipboard) ? (
+		<div className="border-b border-theme-border-color p-3">
+			<div className="mb-2 flex items-center justify-between">
 				<span role="status" aria-live="polite">
-					{files.some(file => file.status === 'uploading')
-						? <><LoadingOutlined spin /> 正在上传文件…</>
-						: files.some(file => file.status === 'error') ? '文件上传失败，请重试' : '上传文件'}
+					{readingClipboard ? <><LoadingOutlined spin /> 正在读取剪贴板…</>
+						: files.some(file => file.status === 'uploading') ? <><LoadingOutlined spin /> 正在上传文件…</>
+						: files.some(file => file.status === 'error') ? '文件上传失败，请重试' : '附件已就绪'}
 				</span>
-			}
-			open={open}
-			onOpenChange={setOpen}
-			styles={{
-				content: {
-					padding: 0,
-				},
-			}}
-		>
+				<Button type="text" size="small" onClick={() => { setOpen(false); setReadingClipboard(false) }}>收起</Button>
+			</div>
+			<div className="flex flex-wrap gap-2">
+				{files.map(file => (
+					<div key={file.uid} className="flex items-center gap-2 rounded border p-2">
+						{file.thumbUrl && <img src={file.thumbUrl} alt={file.name} className="h-16 w-16 object-contain" />}
+						<div className="max-w-40 text-xs">
+							<div className="truncate">{file.name}</div>
+							<div role="status">{file.status === 'uploading' && <LoadingOutlined spin />} {file.description}</div>
+						</div>
+						<Button type="text" size="small" onClick={() => removeAttachment(file.uid)}>移除</Button>
+					</div>
+				))}
+			</div>
 			<Attachments
 				ref={attachmentsRef}
-				beforeUpload={file => {
-					void handleUpload(file)
-					return false
-				}}
-				items={files}
-				placeholder={type =>
-					type === 'drop'
-						? {
-								title: 'Drop file here',
-							}
-						: {
-								icon: <CloudUploadOutlined />,
-								title: '点击或拖拽文件到此区域上传',
-								description: (
-									<div>
-										支持的文件类型：
-										{allowedFileTypes.join(', ')}
-									</div>
-								),
-							}
-				}
+				beforeUpload={file => { void handleUpload(file); return false }}
+				items={[]}
+				placeholder={{ icon: <CloudUploadOutlined />, title: '点击或拖拽文件上传' }}
 				getDropContainer={() => senderRef.current?.nativeElement}
-				onRemove={file => {
-					const url = previewUrls.current.get(file.uid)
-					if (url) URL.revokeObjectURL(url)
-					previewUrls.current.delete(file.uid)
-					setFileIdMap(previous => {
-						const next = new Map(previous)
-						next.delete(file.uid)
-						return next
-					})
-					setFiles(prev => {
-						return prev.filter(item => {
-							return item.uid !== file.uid
-						})
-					})
-				}}
 			/>
-		</Sender.Header>
-	)
+		</div>
+	) : null
 
 	const [recording, setRecording] = useState(false)
 	const mediaRecorder = useRef<MediaRecorder | null>(null)
@@ -280,6 +265,24 @@ export const MessageSender = (props: IMessageSenderProps) => {
 	const enableFileUpload = currentApp?.parameters?.file_upload?.enabled
 
 	return (
+		<div
+			onKeyDownCapture={event => {
+				if (enableFileUpload && !disabled && !isRequesting && !audio2TextLoading && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v') {
+					flushSync(() => setReadingClipboard(true))
+				}
+			}}
+			onBlurCapture={() => setReadingClipboard(false)}
+			onPasteCapture={event => {
+				setReadingClipboard(false)
+				if (!enableFileUpload || disabled || isRequesting || audio2TextLoading) return
+				const pasted = event.clipboardData.files
+				if (!pasted.length) return
+				event.preventDefault()
+				event.stopPropagation()
+				if (pasted.length > 1) { message.warning('请逐个粘贴文件'); return }
+				void handleUpload(pasted.item(0) as RcFile)
+			}}
+		>
 		<Sender
 			ref={senderRef}
 			allowSpeech={allowSpeechConfig}
@@ -350,5 +353,6 @@ export const MessageSender = (props: IMessageSenderProps) => {
 			}}
 			onCancel={onCancel}
 		/>
+		</div>
 	)
 }

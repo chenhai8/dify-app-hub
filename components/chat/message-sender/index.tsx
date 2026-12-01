@@ -1,15 +1,17 @@
 // @ts-nocheck
-import { CloudUploadOutlined, LinkOutlined, LoadingOutlined } from '@ant-design/icons'
+import { CheckCircleFilled, ExclamationCircleFilled, LoadingOutlined } from '@ant-design/icons'
 import { Attachments, AttachmentsProps, Sender } from '@ant-design/x'
 import { IFile } from '@/lib/api'
 import { useDifyChatStore } from '@/lib/core'
-import { useThemeContext } from '@/lib/theme'
+import { ChevronUp, Paperclip, Plus, X } from 'lucide-react'
 import { useMount } from 'ahooks'
 import { Badge, Button, GetProp, GetRef, message } from 'antd'
 import { RcFile } from 'antd/es/upload'
 import { useSearchParams } from 'pure-react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
+import { PhotoProvider, PhotoView } from 'react-photo-view'
+import 'react-photo-view/dist/react-photo-view.css'
 
 import { FileTypeMap, getDifyFileType, getFileExtByName } from './utils'
 
@@ -63,9 +65,7 @@ export const MessageSender = (props: IMessageSenderProps) => {
 	}, [])
 	const recordedChunks = useRef<Blob[]>([])
 	const [audio2TextLoading, setAudio2TextLoading] = useState(false)
-	const attachmentsRef = useRef<GetRef<typeof Attachments>>(null)
 	const senderRef = useRef<GetRef<typeof Sender>>(null)
-	const { isLight } = useThemeContext()
 	const currentConversationId = useDifyChatStore(s => s.currentConversationId)
 	const searchParams = useSearchParams()
 
@@ -152,35 +152,64 @@ export const MessageSender = (props: IMessageSenderProps) => {
 		setFiles(previous => previous.filter(file => file.uid !== uid))
 	}
 
-	const senderHeader = (open || readingClipboard) ? (
-		<div className="border-b border-theme-border-color p-3">
-			<div className="mb-2 flex items-center justify-between">
-				<span role="status" aria-live="polite">
-					{readingClipboard ? <><LoadingOutlined spin /> 正在读取剪贴板…</>
-						: files.some(file => file.status === 'uploading') ? <><LoadingOutlined spin /> 正在上传文件…</>
-						: files.some(file => file.status === 'error') ? '文件上传失败，请重试' : '附件已就绪'}
-				</span>
-				<Button type="text" size="small" onClick={() => { setOpen(false); setReadingClipboard(false) }}>收起</Button>
-			</div>
-			<div className="flex flex-wrap gap-2">
-				{files.map(file => (
-					<div key={file.uid} className="flex items-center gap-2 rounded border p-2">
-						{file.thumbUrl && <img src={file.thumbUrl} alt={file.name} className="h-16 w-16 object-contain" />}
-						<div className="max-w-40 text-xs">
-							<div className="truncate">{file.name}</div>
-							<div role="status">{file.status === 'uploading' && <LoadingOutlined spin />} {file.description}</div>
-						</div>
-						<Button type="text" size="small" onClick={() => removeAttachment(file.uid)}>移除</Button>
+	const uploadStatus = readingClipboard ? '正在读取剪贴板…'
+		: files.some(file => file.status === 'uploading') ? '正在上传…'
+		: files.some(file => file.status === 'error') ? '上传失败，请重试' : ''
+
+	const senderHeader = open || readingClipboard ? (
+		<div className="px-3 pt-3">
+			<PhotoProvider>
+				<div className="flex items-center gap-2 rounded-2xl bg-theme-bg p-2">
+					<div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+						{files.map(file => (
+							<div key={file.uid} className="group relative shrink-0 rounded-xl bg-theme-main-bg">
+								{file.thumbUrl ? (
+									<PhotoView src={file.thumbUrl}>
+										<button type="button" aria-label={`预览图片 ${file.name}`} className="block cursor-zoom-in rounded-xl">
+											<img src={file.thumbUrl} alt="" className="h-14 w-14 rounded-xl object-contain" />
+										</button>
+									</PhotoView>
+								) : (
+									<div className="max-w-36 truncate px-7 py-3 text-xs" title={file.name}>{file.name}</div>
+								)}
+								<span role="img" aria-label={file.description} title={file.description}
+									className="pointer-events-none absolute top-1 left-1 flex rounded-full bg-theme-main-bg text-sm">
+									{file.status === 'done' && <CheckCircleFilled className="text-green-600" />}
+									{file.status === 'uploading' && <LoadingOutlined spin className="text-blue-600" />}
+									{file.status === 'error' && <ExclamationCircleFilled className="text-red-600" />}
+								</span>
+								<button type="button" aria-label={`移除附件 ${file.name}`}
+									className="absolute top-0.5 right-0.5 grid size-5 cursor-pointer place-items-center rounded-full bg-red-600 text-white transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100"
+									onClick={() => removeAttachment(file.uid)}>
+									<X size={13} strokeWidth={2} aria-hidden="true" />
+								</button>
+							</div>
+						))}
+						<Attachments
+							beforeUpload={file => { void handleUpload(file); return false }}
+							items={[]}
+							placeholder={type => type === 'drop' ? { title: '松开鼠标添加附件' } : null}
+							getDropContainer={() => senderRef.current?.nativeElement}
+						>
+							<button type="button" aria-label="添加附件" title="添加附件"
+								className="grid size-9 cursor-pointer place-items-center rounded-xl bg-theme-main-bg text-theme-text transition-opacity hover:opacity-75">
+								<Plus size={18} strokeWidth={1.75} aria-hidden="true" />
+							</button>
+						</Attachments>
+						<span role="status" aria-live="polite" className="text-theme-desc text-xs">
+							{uploadStatus && <>
+								{!files.some(file => file.status === 'error') && <LoadingOutlined spin className="mr-1" />}
+								{uploadStatus}
+							</>}
+						</span>
 					</div>
-				))}
-			</div>
-			<Attachments
-				ref={attachmentsRef}
-				beforeUpload={file => { void handleUpload(file); return false }}
-				items={[]}
-				placeholder={{ icon: <CloudUploadOutlined />, title: '点击或拖拽文件上传' }}
-				getDropContainer={() => senderRef.current?.nativeElement}
-			/>
+					<button type="button" aria-label="收起附件" title="收起附件"
+						className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full text-theme-desc transition-colors hover:bg-theme-main-bg hover:text-theme-text"
+						onClick={() => { setOpen(false); setReadingClipboard(false) }}>
+						<ChevronUp size={17} strokeWidth={1.75} aria-hidden="true" />
+					</button>
+				</div>
+			</PhotoProvider>
 		</div>
 	) : null
 
@@ -295,13 +324,17 @@ export const MessageSender = (props: IMessageSenderProps) => {
 					<Badge dot={files.length > 0 && !open}>
 						<Button
 							onClick={() => setOpen(!open)}
-							icon={<LinkOutlined className="text-theme-text" />}
+							type="text"
+							aria-label={open ? "收起附件" : "打开附件"}
+							aria-expanded={open}
+							className="!rounded-full"
+							icon={<Paperclip size={17} strokeWidth={1.75} aria-hidden="true" />}
 						/>
 					</Badge>
 				) : null
 			}
 			style={{
-				boxShadow: isLight ? '0px -2px 12px 4px var(--theme-border-color)' : 'none',
+				borderRadius: 20,
 			}}
 			loading={isRequesting}
 			disabled={disabled || audio2TextLoading}

@@ -24,6 +24,7 @@ import {
 	Tooltip,
 } from 'antd'
 import dayjs from 'dayjs'
+import { ChevronLeft, ChevronRight, List, Plus } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
 import React, { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { useLocalStorageState } from 'ahooks'
@@ -496,18 +497,13 @@ export default function ChatLayout(props: IChatLayoutProps) {
 											title="新增对话"
 											placement="right"
 										>
-											<div className="text-theme-text hover:text-primary my-1.5 flex items-center">
-												<LucideIcon
-													name="plus-circle"
-													strokeWidth={1.25}
-													size={28}
-													className={`${disableNewButton ? "text-theme-desc cursor-not-allowed" : "text-theme-text cursor-pointer"}`}
-													onClick={() => {
-														if (disableNewButton) return
-														onAddConversation()
-													}}
-												/>
-											</div>
+											<span className="my-0.5 inline-flex">
+												<button type="button" aria-label={t('chat.new_chat')} disabled={disableNewButton}
+													className="grid size-9 shrink-0 place-items-center rounded-xl text-theme-text transition-colors hover:bg-theme-bg focus-visible:bg-theme-bg cursor-pointer disabled:cursor-not-allowed disabled:opacity-45"
+													onClick={onAddConversation}>
+													<Plus size={19} strokeWidth={1.75} aria-hidden="true" />
+												</button>
+											</span>
 										</Tooltip>
 
 										<Popover
@@ -517,17 +513,13 @@ export default function ChatLayout(props: IChatLayoutProps) {
 												</div>
 											}
 											title="对话列表"
+											trigger="click"
 											placement="rightTop"
 										>
-											{/* 必须包裹一个 HTML 标签才能正常展示 Popover */}
-											<div className="flex items-center justify-center">
-												<LucideIcon
-													className="hover:text-primary my-1.5 cursor-pointer"
-													strokeWidth={1.25}
-													size={28}
-													name="menu"
-												/>
-											</div>
+											<button type="button" aria-label="对话列表"
+												className="grid size-9 shrink-0 place-items-center rounded-xl text-theme-text transition-colors hover:bg-theme-bg focus-visible:bg-theme-bg cursor-pointer">
+												<List size={18} strokeWidth={1.75} aria-hidden="true" />
+											</button>
 										</Popover>
 									</div>
 								)}
@@ -537,17 +529,12 @@ export default function ChatLayout(props: IChatLayoutProps) {
 										title={sidebarOpen ? t('chat.sidebar_close') : t('chat.sidebar_open')}
 										placement="right"
 									>
-										<div className="flex items-center justify-center">
-											<LucideIcon
-												onClick={() => {
-													setSidebarOpen(!sidebarOpen)
-												}}
-												name={sidebarOpen ? 'arrow-left-circle' : 'arrow-right-circle'}
-												className="hover:text-primary cursor-pointer"
-												strokeWidth={1.25}
-												size={28}
-											/>
-										</div>
+										<button type="button" aria-label={sidebarOpen ? t('chat.sidebar_close') : t('chat.sidebar_open')}
+											aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(!sidebarOpen)}
+											className="grid size-9 shrink-0 place-items-center rounded-xl text-theme-text transition-colors hover:bg-theme-bg focus-visible:bg-theme-bg cursor-pointer">
+											{sidebarOpen ? <ChevronLeft size={19} strokeWidth={1.75} aria-hidden="true" />
+												: <ChevronRight size={19} strokeWidth={1.75} aria-hidden="true" />}
+										</button>
 									</Tooltip>
 								</div>
 							</div>

@@ -45,6 +45,7 @@ function UserLayoutInner({ children }: { children: React.ReactNode }) {
 	}, [session?.user?.id])
 	const pathname = usePathname()
 	const router = useRouter()
+	const isChat = pathname === '/chat' || pathname.startsWith('/chat/')
 	const { i18n } = useTranslation()
 	const { isDark } = useThemeContext()
 
@@ -72,8 +73,8 @@ function UserLayoutInner({ children }: { children: React.ReactNode }) {
 				algorithm: isDark ? theme.darkAlgorithm : theme.defaultAlgorithm,
 			}}
 		>
-			<App>
-				<div className="flex items-center justify-end gap-4 border-b px-4 py-2 text-sm">
+			<App className={isChat ? "flex h-dvh flex-col overflow-hidden" : undefined}>
+				<div className="flex shrink-0 items-center justify-end gap-4 border-b px-4 py-2 text-sm">
 					<span>{session?.user?.name || session?.user?.email}</span>
 					{session?.user?.role === 'admin' && <a href="/app-management">管理后台</a>}
 					<button
@@ -83,7 +84,9 @@ function UserLayoutInner({ children }: { children: React.ReactNode }) {
 						退出登录
 					</button>
 				</div>
-				<div key={session?.user?.id}>{children}</div>
+				<div key={session?.user?.id} className={isChat ? "min-h-0 flex-1 overflow-hidden" : undefined}>
+					{children}
+				</div>
 			</App>
 		</ConfigProvider>
 	)

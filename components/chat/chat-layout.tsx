@@ -24,19 +24,24 @@ import {
 	Tooltip,
 } from 'antd'
 import dayjs from 'dayjs'
-import { ChevronLeft, ChevronRight, List, Plus } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Ellipsis, List, Plus, Search } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
-import React, { useEffect, useEffectEvent, useMemo, useState } from 'react'
+import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useLocalStorageState } from 'ahooks'
 import AppIcon from '@/components/chat/chatbox/app-icon'
 import { AppInfo } from '@/components/chat/chatbox/app-info'
 import { LucideIcon } from '@/components/shared'
 import { ConversationList } from '@/components/chat/conversation-list'
+import { ConversationSearch } from '@/components/chat/conversation-list/search'
 import { HeaderLayout } from '@/components/shared'
 import ChatboxWrapper from '@/components/chat/chatbox-wrapper'
 import { DEFAULT_CONVERSATION_NAME } from '@/components/chat/constants-index'
 import { useLatest } from '@/hooks/use-latest'
 import { useTranslation } from 'react-i18next'
+
+const SIDEBAR_PAGE_SIZE = 15
+
+const recentConversationStart = () => dayjs().subtract(2, 'year').unix()
 
 interface IChatLayoutProps {
 	/**
@@ -62,6 +67,10 @@ export default function ChatLayout(props: IChatLayoutProps) {
 	const difyApi = useDifyChatStore(s => s.difyApi)
 	const { extComponents, renderCenterTitle, initLoading } = props
 	const [sidebarOpen, setSidebarOpen] = useState(true)
+	const [searchOpen, setSearchOpen] = useState(false)
+	const [nextRecentPage, setNextRecentPage] = useState<string>()
+	const [loadingMore, setLoadingMore] = useState(false)
+	const listRun = useRef(0)
 	const { themeMode, setThemeMode } = useThemeContext()
 	const appLoading = useDifyChatStore(s => s.appLoading)
 	const currentApp = useDifyChatStore(s => s.currentApp)
@@ -83,7 +92,11 @@ export default function ChatLayout(props: IChatLayoutProps) {
 			return
 		}
 		setConversations([])
+		setSearchOpen(false)
+		setNextRecentPage(undefined)
+		setLoadingMore(false)
 		setCurrentConversationId('')
+		latestCurrentConversationId.current = ''
 		getConversationItems().then(() => {
 			const isNewConversation = searchParams.get('isNewCvst') === '1'
 			if (isNewConversation) {
@@ -96,7 +109,9 @@ export default function ChatLayout(props: IChatLayoutProps) {
 	 * 获取对话列表
 	 */
 	const getConversationItems = useEffectEvent(
-		async (showLoading = true, completedConversationId?: string) => {
+		async (showLoading = true, completedConversationId?: string, cursor?: string) => {
+			const requestId = ++listRun.current
+			if (cursor) setLoadingMore(true)
 			// 首次回复返回正式 ID 后同步侧栏，避免临时会话使新增按钮一直禁用
 			if (completedConversationId) {
 				latestCurrentConversationId.current = completedConversationId
@@ -106,28 +121,32 @@ export default function ChatLayout(props: IChatLayoutProps) {
 				setCoversationListLoading(true)
 			}
 			try {
-				const result = await difyApi?.listConversations()
-				const newItems =
-					result?.data?.map((item: any) => {
-						return {
-							key: item.id,
-							label: item.name,
-						}
-					}) || []
-				setConversations(result?.data || [])
-				// 避免闭包问题
+				const result = await difyApi?.listConversations({ limit: SIDEBAR_PAGE_SIZE, last_id: cursor, sort_by: '-updated_at' })
+				if (listRun.current !== requestId) return
+				if (!Array.isArray(result?.data)) throw new Error('无效的会话列表响应')
+				const items: IConversationItem[] = result.data
+				const cutoff = recentConversationStart()
+				const recent = items.filter(item => item.updated_at >= cutoff)
+				const last = items.at(-1)
+				setNextRecentPage(result.has_more && last && last.updated_at >= cutoff && last.id !== cursor ? last.id : undefined)
+				setConversations(previous => {
+					const retained = cursor ? previous : previous.filter(item => item.id === latestCurrentConversationId.current)
+					const byId = new Map([...retained, ...recent].map(item => [item.id, item]))
+					return [...byId.values()].sort((left, right) => right.updated_at - left.updated_at)
+				})
 				if (!latestCurrentConversationId.current) {
-					if (newItems.length) {
-						setCurrentConversationId(newItems[0]?.key)
-					} else {
-						onAddConversation()
-					}
+					if (recent[0]) setCurrentConversationId(recent[0].id)
+					else onAddConversation()
 				}
 			} catch (error) {
+				if (listRun.current !== requestId) return
 				console.error(error)
 				message.error(`获取会话列表失败: ${error}`)
 			} finally {
-				setCoversationListLoading(false)
+				if (listRun.current === requestId) {
+					setCoversationListLoading(false)
+					setLoadingMore(false)
+				}
 			}
 		},
 	)
@@ -144,11 +163,11 @@ export default function ChatLayout(props: IChatLayoutProps) {
 				{
 					id: newKey,
 					name: DEFAULT_CONVERSATION_NAME,
-					created_at: dayjs().valueOf(),
+					created_at: dayjs().unix(),
 					inputs: {},
 					introduction: '',
 					status: 'normal',
-					updated_at: dayjs().valueOf(),
+					updated_at: dayjs().unix(),
 				},
 				...(prev || []),
 			]
@@ -233,6 +252,7 @@ export default function ChatLayout(props: IChatLayoutProps) {
 
 	const mobileMenuItems: GetProp<typeof Dropdown, 'menu'>['items'] = (() => {
 		const actionMenus: GetProp<typeof Dropdown, 'menu'>['items'] = [
+			{ key: 'search_conversations', icon: <Search size={16} />, label: '搜索对话', onClick: () => setSearchOpen(true) },
 			{
 				key: 'add_conversation',
 				icon: <PlusCircleOutlined />,
@@ -353,21 +373,26 @@ export default function ChatLayout(props: IChatLayoutProps) {
 		]
 
 		if (isTempId(currentConversationId)) {
-			return [...conversationListMenus]
+			return [...actionMenus.slice(0, 1), ...conversationListMenus]
 		}
 
 		return [...actionMenus, ...i18nLanguageMenus, ...conversationListMenus]
 	})()
 
+	const recentConversations = useMemo(() => {
+		const cutoff = recentConversationStart()
+		return conversations.filter(item => item.updated_at >= cutoff)
+	}, [conversations])
+
 	// 对话列表（包括加载和缺省状态）
 	const conversationListWithEmpty = useMemo(() => {
 		return (
 			<Spin spinning={conversationListLoading}>
-				{conversations?.length ? (
+				{recentConversations.length ? (
 					<ConversationList
 						renameConversationPromise={onRenameConversation}
 						deleteConversationPromise={onDeleteConversation}
-						items={conversations.map(item => {
+						items={recentConversations.map(item => {
 							return {
 								key: item.id,
 								label: item.name,
@@ -389,7 +414,7 @@ export default function ChatLayout(props: IChatLayoutProps) {
 			</Spin>
 		)
 	}, [
-		conversations,
+		recentConversations,
 		conversationListLoading,
 		currentConversationId,
 		onRenameConversation,
@@ -402,6 +427,17 @@ export default function ChatLayout(props: IChatLayoutProps) {
 		useDifyChatStore.getState().setCurrentConversationId(currentConversationId)
 	}, [conversations, currentConversationId])
 
+	const moreConversations = nextRecentPage && (
+		<Button type="text" className="mt-1 w-full" icon={<Ellipsis size={18} />} loading={loadingMore}
+			title="加载更多最近两年的会话" aria-label="加载更多最近两年的会话"
+			onClick={() => void getConversationItems(false, undefined, nextRecentPage)} />
+	)
+
+	const searchButton = (
+		<Button type="text" title="搜索对话" aria-label="搜索对话" icon={<Search size={17} strokeWidth={1.75} />}
+			onClick={() => setSearchOpen(true)} />
+	)
+
 	const [isWideScreen, setIsWideScreen] = useLocalStorageState('dify-app-hub-wide-screen', {
 		defaultValue: false,
 	})
@@ -412,7 +448,7 @@ export default function ChatLayout(props: IChatLayoutProps) {
 
 	return (
 		<>
-			<div className={`bg-theme-bg flex h-screen w-full flex-col overflow-hidden`}>
+			<div className={`bg-theme-bg flex h-full min-h-0 w-full flex-col overflow-hidden`}>
 				{/* 头部 */}
 				<HeaderLayout
 					title={renderCenterTitle?.(currentApp?.config?.info)}
@@ -452,7 +488,7 @@ export default function ChatLayout(props: IChatLayoutProps) {
 				/>
 
 				{/* Main */}
-				<div className="bg-theme-main-bg flex flex-1 overflow-hidden rounded-t-3xl">
+				<div className="bg-theme-main-bg flex min-h-0 flex-1 overflow-hidden rounded-t-3xl">
 					{appLoading || initLoading ? (
 						<div className="absolute top-0 left-0 z-50 flex h-full w-full items-center justify-center">
 							<Spin spinning />
@@ -466,6 +502,7 @@ export default function ChatLayout(props: IChatLayoutProps) {
 								{sidebarOpen ? (
 									<>
 										{currentApp.config.info ? <AppInfo /> : null}
+										<div className="mx-4 flex justify-end">{searchButton}</div>
 										{/* 添加会话 */}
 										{currentApp ? (
 											<Button
@@ -481,8 +518,9 @@ export default function ChatLayout(props: IChatLayoutProps) {
 											</Button>
 										) : null}
 										{/* 🌟 对话管理 */}
-										<div className="mt-3 flex-1 overflow-auto px-4">
+										<div className="mt-3 min-h-0 flex-1 overflow-y-auto px-4">
 											{conversationListWithEmpty}
+											{moreConversations}
 										</div>
 									</>
 								) : (
@@ -510,6 +548,7 @@ export default function ChatLayout(props: IChatLayoutProps) {
 											content={
 												<div className="max-h-[50vh] overflow-auto pr-3">
 													{conversationListWithEmpty}
+													{moreConversations}
 												</div>
 											}
 											title="对话列表"
@@ -521,6 +560,7 @@ export default function ChatLayout(props: IChatLayoutProps) {
 												<List size={18} strokeWidth={1.75} aria-hidden="true" />
 											</button>
 										</Popover>
+										{searchButton}
 									</div>
 								)}
 
@@ -559,6 +599,18 @@ export default function ChatLayout(props: IChatLayoutProps) {
 				</div>
 			</div>
 
+			{searchOpen && difyApi && (
+				<ConversationSearch
+					key={difyApi.options.appId}
+					api={difyApi}
+					onClose={() => setSearchOpen(false)}
+					onSelect={item => {
+						setConversations(previous => previous.some(existing => existing.id === item.id) ? previous : [...previous, item])
+						setCurrentConversationId(item.id)
+						setSearchOpen(false)
+					}}
+				/>
+			)}
 			{extComponents}
 		</>
 	)

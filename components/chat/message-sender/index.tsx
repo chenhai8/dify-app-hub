@@ -174,7 +174,7 @@ export const MessageSender = (props: IMessageSenderProps) => {
 								)}
 								<span role="img" aria-label={file.description} title={file.description}
 									className="pointer-events-none absolute top-1 left-1 flex rounded-full bg-theme-main-bg text-sm">
-									{file.status === 'done' && <CheckCircleFilled className="text-green-600" />}
+									{file.status === 'done' && <CheckCircleFilled style={{ color: '#16843d' }} />}
 									{file.status === 'uploading' && <LoadingOutlined spin className="text-blue-600" />}
 									{file.status === 'error' && <ExclamationCircleFilled className="text-red-600" />}
 								</span>

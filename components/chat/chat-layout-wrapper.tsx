@@ -215,7 +215,7 @@ const ChatLayoutWrapper = () => {
 
 	if (error) {
 		return (
-			<div className="flex h-screen w-screen items-center justify-center">
+			<div className="flex h-full w-full items-center justify-center">
 				<Result
 					status="500"
 					title="加载失败"
@@ -235,7 +235,7 @@ const ChatLayoutWrapper = () => {
 
 	if (initLoading || (!difyApi && appExists)) {
 		return (
-			<div className="flex h-screen w-screen items-center justify-center">
+			<div className="flex h-full w-full items-center justify-center">
 				<Spin
 					size="large"
 					description="应用加载中..."
@@ -248,7 +248,7 @@ const ChatLayoutWrapper = () => {
 
 	if (!selectedAppId || !appExists) {
 		return (
-			<div className="flex h-screen w-screen items-center justify-center">
+			<div className="flex h-full w-full items-center justify-center">
 				<Empty description={t('app.no_config_default_text')} />
 			</div>
 		)

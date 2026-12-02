@@ -60,13 +60,15 @@ export const MessageSender = (props: IMessageSenderProps) => {
 	const currentApp = useDifyChatStore(s => s.currentApp)
 	const [content, setContent] = useState('')
 	const [open, setOpen] = useState(false)
-	const [readingClipboard, setReadingClipboard] = useState(false)
+	const clipboardHint = useRef<HTMLSpanElement>(null)
+	const pasteShortcutAt = useRef<number>()
 	const clipboardHintTimeout = useRef<ReturnType<typeof setTimeout>>()
 	const filePicker = useRef<HTMLInputElement>(null)
 
 	const stopClipboardHint = () => {
 		clearTimeout(clipboardHintTimeout.current)
-		setReadingClipboard(false)
+		if (clipboardHint.current) clipboardHint.current.hidden = true
+		pasteShortcutAt.current = undefined
 	}
 
 	useEffect(() => () => clearTimeout(clipboardHintTimeout.current), [])
@@ -144,7 +146,7 @@ export const MessageSender = (props: IMessageSenderProps) => {
 		pendingPreviews.current.forEach(ready => ready())
 	}
 
-	const handleUpload = async (file: File) => {
+	const handleUpload = async (file: File, pasteTiming?: { shortcutAt?: number; eventAt: number; fileReadyAt: number }) => {
 		const ext = getFileExtByName(file.name)?.toLowerCase()
 		if (allowedFileTypes.length > 0 && !allowedFileTypes.includes(ext!)) {
 			message.error(`不支持的文件类型: ${ext}`)
@@ -170,7 +172,17 @@ export const MessageSender = (props: IMessageSenderProps) => {
 				? { ...item, description: UPLOADING_ATTACHMENT } : item))
 			const startedAt = performance.now()
 			const result = await difyApi!.uploadFile(file)
-			const remaining = UPLOAD_STATUS_MIN_MS - (performance.now() - startedAt)
+			const completedAt = performance.now()
+			if (pasteTiming) {
+				const { shortcutAt, eventAt, fileReadyAt } = pasteTiming
+				console.info('[App Hub paste timing]', {
+					shortcutToPasteMs: shortcutAt == null ? undefined : Math.round(eventAt - shortcutAt),
+					readClipboardFileMs: Math.round(fileReadyAt - eventAt),
+					previewToUploadMs: Math.round(startedAt - fileReadyAt),
+					uploadRequestMs: Math.round(completedAt - startedAt),
+				})
+			}
+			const remaining = UPLOAD_STATUS_MIN_MS - (completedAt - startedAt)
 			if (remaining > 0) await new Promise(resolve => setTimeout(resolve, remaining))
 			if (!result?.id) throw new Error('上传接口未返回文件标识')
 			if (!previewUrls.current.has(uid)) return
@@ -210,10 +222,7 @@ export const MessageSender = (props: IMessageSenderProps) => {
 									<PhotoView src={file.thumbUrl}>
 										<button type="button" aria-label={`预览图片 ${file.name}`} className="block cursor-zoom-in rounded-xl">
 											<img src={file.thumbUrl} alt="" decoding="async" className="h-14 w-14 rounded-xl object-contain"
-												onLoad={event => {
-													const ready = pendingPreviews.current.get(file.uid)
-													if (ready) void event.currentTarget.decode().then(ready, ready)
-												}}
+												onLoad={() => pendingPreviews.current.get(file.uid)?.()}
 												onError={() => pendingPreviews.current.get(file.uid)?.()} />
 										</button>
 									</PhotoView>
@@ -376,26 +385,44 @@ export const MessageSender = (props: IMessageSenderProps) => {
 	}
 
 	return (
-		<div
+		<div className="relative"
 			onKeyDownCapture={event => {
 				if (canAddAttachment && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v') {
-					setReadingClipboard(true)
+					pasteShortcutAt.current = performance.now()
+					if (clipboardHint.current) clipboardHint.current.hidden = false
 					clearTimeout(clipboardHintTimeout.current)
 					clipboardHintTimeout.current = setTimeout(stopClipboardHint, CLIPBOARD_HINT_TIMEOUT_MS)
 				}
 			}}
 			onBlurCapture={stopClipboardHint}
 			onPasteCapture={event => {
-				stopClipboardHint()
-				if (!canAddAttachment) return
-				const items = Array.from(event.clipboardData.items).filter(item => item.kind === 'file')
-				const count = items.length || event.clipboardData.files.length
-				if (!count) return
-				event.preventDefault()
-				event.stopPropagation()
-				if (count > 1) { message.warning('请逐个粘贴文件'); return }
-				const file = items[0]?.getAsFile() ?? event.clipboardData.files.item(0)
-				if (file) void handleUpload(file)
+				const eventAt = performance.now()
+				const shortcutAt = pasteShortcutAt.current
+				let attachmentQueued = false
+				try {
+					if (!canAddAttachment) return
+					const items = Array.from(event.clipboardData.items).filter(item => item.kind === 'file')
+					const count = items.length || event.clipboardData.files.length
+					if (!count) return
+					event.preventDefault()
+					event.stopPropagation()
+					if (count > 1) { message.warning('请逐个粘贴文件'); return }
+					const file = items[0]?.getAsFile() ?? event.clipboardData.files.item(0)
+					if (!file) return
+					attachmentQueued = true
+					void handleUpload(file, searchParams.get('debugPaste') === '1'
+						? { shortcutAt, eventAt, fileReadyAt: performance.now() }
+						: undefined)
+				} finally {
+					if (attachmentQueued && shortcutAt != null) {
+						// 让提示覆盖到本地附件进入页面，避免在同一帧里出现又消失
+						requestAnimationFrame(() => setTimeout(() => {
+							if (pasteShortcutAt.current === shortcutAt) stopClipboardHint()
+						}, 0))
+					} else {
+						stopClipboardHint()
+					}
+				}
 			}}
 			onDragOver={event => {
 				if (canAddAttachment && event.dataTransfer.types.includes('Files')) event.preventDefault()
@@ -408,6 +435,9 @@ export const MessageSender = (props: IMessageSenderProps) => {
 				if (file) void handleUpload(file)
 			}}
 		>
+		<span ref={clipboardHint} hidden role="status" className="pointer-events-none absolute bottom-full left-2 z-10 mb-2 rounded-full bg-theme-bg px-3 py-1.5 text-xs text-theme-text shadow-sm">
+			<LoadingOutlined spin className="mr-1" /> 正在粘贴…
+		</span>
 		<input type="file" ref={filePicker} hidden accept={allowedFileTypes.map(type => `.${type}`).join(',')}
 			onChange={event => {
 				const file = event.target.files?.item(0)
@@ -445,9 +475,6 @@ export const MessageSender = (props: IMessageSenderProps) => {
 									onClick={() => open ? closeAttachments() : setOpen(true)} />
 							</Badge>
 						)}
-						{readingClipboard && <span role="status" className="text-theme-desc text-xs">
-							<LoadingOutlined spin className="mr-1" /> 正在读取剪贴板…
-						</span>}
 					</div>
 					{isRequesting ? defaultActions : (
 						<div className="flex items-center gap-2">

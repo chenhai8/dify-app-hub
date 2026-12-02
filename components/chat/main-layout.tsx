@@ -1,6 +1,6 @@
 import { useDifyChatStore } from '@/lib/core'
 import { XProvider } from '@ant-design/x'
-import { AppModeEnums, IDifyAppItem } from '@/lib/core'
+import { AppModeEnums } from '@/lib/core'
 import React from 'react'
 
 import { colors } from '@/components/chat/theme-config'
@@ -15,14 +15,6 @@ interface IMainLayoutProps {
 	 * 扩展的 JSX 元素, 如抽屉/弹窗等
 	 */
 	extComponents?: React.ReactNode
-	/**
-	 * 自定义中心标题
-	 */
-	renderCenterTitle?: (appInfo?: IDifyAppItem['info']) => React.ReactNode
-	/**
-	 * 自定义右侧头部内容
-	 */
-	renderRightHeader?: () => React.ReactNode
 	/**
 	 * 是否正在加载应用配置
 	 */
@@ -45,7 +37,6 @@ const MainLayout = (props: IMainLayoutProps) => {
 			) : (
 				<CommonLayout
 					initLoading={props.initLoading}
-					renderCenterTitle={props.renderCenterTitle}
 					extComponents={props.extComponents}
 				>
 					{isWorkflowLikeApp(appMode) ? <WorkflowLayout /> : <div>不支持的应用类型</div>}

@@ -64,7 +64,7 @@ export default function AdminHeaderTitle() {
 		<Space>
 			<Segmented
 				value={activeKey}
-				size="large"
+				size="middle"
 				shape="round"
 				options={TopMenuOptions}
 				onChange={key => {

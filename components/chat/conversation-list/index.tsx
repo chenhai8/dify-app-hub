@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 interface IConversationItem {
 	key: string
 	label: string
+	date?: string
 }
 
 interface IConversationListProps {
@@ -83,7 +84,12 @@ export const ConversationList = (props: IConversationListProps) => {
 	return (
 		<Conversations
 			className="!p-0"
-			items={items}
+			items={items.map(item => ({ ...item, label: item.date ? (
+				<span className="block min-w-0">
+					<span className="block truncate" title={item.label}>{item.label}</span>
+					<time dateTime={item.date} className="block text-xs text-theme-desc">{item.date}</time>
+				</span>
+			) : item.label }))}
 			activeKey={activeKey}
 			onActiveChange={onActiveChange}
 			menu={conversation => ({
@@ -108,7 +114,8 @@ export const ConversationList = (props: IConversationListProps) => {
 							await deleteConversation(conversation.key)
 							break
 						case 'rename':
-							renameConversation(conversation as IConversationItem)
+							const item = items.find(entry => entry.key === conversation.key)
+							if (item) renameConversation(item)
 							break
 						default:
 							break

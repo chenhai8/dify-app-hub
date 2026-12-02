@@ -1,139 +1,98 @@
 'use client'
 
-import { DownCircleTwoTone } from '@ant-design/icons'
+import { ChevronDown } from 'lucide-react'
+import Link from 'next/link'
+import { signOut, useSession } from 'next-auth/react'
+import AppIcon from './chatbox/app-icon'
 import { DEFAULT_APP_SITE_SETTING, IDifyAppItem, useDifyChatStore } from '@/lib/core'
-import { useIsMobile } from '@/lib/helpers'
-import { useMount, useRequest } from 'ahooks'
+import { useRequest } from 'ahooks'
 import { Button, Dropdown, Empty, message, Result, Spin } from 'antd'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
-import { useEffect, useState } from 'react'
-import { flushSync } from 'react-dom'
+import { useEffect, useMemo, useState, useTransition } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { LucideIcon } from '@/components/shared'
 import { useAuth } from '@/hooks/use-auth'
+import { ThemeModeOptions, useThemeContext } from '@/lib/theme'
 import appService from '@/services/app'
 import { createDifyApiInstance, DifyApi } from '@/lib/dify-client'
 
 import MainLayout from './main-layout'
 
 const ChatLayoutInner = (props: { appList: IDifyAppItem[]; difyApi: DifyApi | null }) => {
-	const currentAppId = useDifyChatStore(s => s.currentAppId)
-	const setCurrentAppId = useDifyChatStore(s => s.setCurrentAppId)
 	const currentApp = useDifyChatStore(s => s.currentApp)
-	const _globalParams = useDifyChatStore(s => s.globalParams)
 	const router = useRouter()
 	const { appList, difyApi } = props
 
-	const { runAsync: getAppParameters } = useRequest(() => (difyApi as DifyApi).getAppParameters(), {
-		manual: true,
-	})
-
-	const { runAsync: getAppSiteSettting } = useRequest(
-		() =>
-			(difyApi as DifyApi).getAppSiteSetting().catch(err => {
-				console.error(err)
-				return DEFAULT_APP_SITE_SETTING
-			}),
-		{ manual: true },
-	)
-
-	const [initLoading, setInitLoading] = useState(false)
+	const { data: session } = useSession()
+	const { setThemeMode } = useThemeContext()
+	const [switching, startSwitch] = useTransition()
+	const requestedApp = appList.find(item => item.id === difyApi?.options.appId)
+	const activeApp = currentApp?.config.id === requestedApp?.id ? currentApp : null
+	const [failedAppId, setFailedAppId] = useState<string>()
+	const [loadAttempt, setLoadAttempt] = useState(0)
 
 	useEffect(() => {
-		if (difyApi) {
-			const init = async () => {
-				setInitLoading(true)
-				const appItem = await appService.getAppByID(currentAppId!)
-				if (!appItem) return
-				const promises = [getAppParameters(), getAppSiteSettting()] as const
-				Promise.all(promises)
-					.then(res => {
-						const [parameters, siteSetting] = res
-						useDifyChatStore.getState().setCurrentApp({
-							config: appItem,
-							parameters: parameters!,
-							site: siteSetting,
-						} as any)
-					})
-					.catch(err => {
-						message.error(`获取应用参数失败: ${err}`)
-						console.error(err)
-						useDifyChatStore.getState().setCurrentApp(null)
-					})
-					.finally(() => setInitLoading(false))
-			}
-			init()
-		}
-	}, [difyApi])
+		if (!difyApi || !requestedApp) return
+		let active = true
+		Promise.all([
+			difyApi.getAppParameters(),
+			difyApi.getAppSiteSetting().catch(() => DEFAULT_APP_SITE_SETTING),
+		]).then(([parameters, site]) => {
+			if (active) useDifyChatStore.getState().setCurrentApp({ config: requestedApp, parameters, site: site ?? DEFAULT_APP_SITE_SETTING })
+		}).catch(error => {
+			if (!active) return
+			console.error(error)
+			setFailedAppId(requestedApp.id)
+			message.error('获取应用参数失败')
+		})
+		return () => { active = false }
+	}, [difyApi, requestedApp, loadAttempt])
 
-	if (!currentAppId || !difyApi) return null
+	if (!difyApi || !requestedApp) return null
 
 	return (
-		<>
-			<MainLayout
-				initLoading={initLoading}
-				renderCenterTitle={() => (
-					<div className="flex items-center overflow-hidden">
-						<LucideIcon
-							name="layout-grid"
-							size={16}
-							className="mr-1"
-						/>
-						<span
-							className="inline-block shrink-0 cursor-pointer"
-							onClick={() => router.push('/apps')}
-						>
-							应用列表
-						</span>
-						{currentAppId ? (
-							<div className="flex items-center overflow-hidden">
-								<div className="text-desc mx-2 font-normal">/</div>
-								<Dropdown
-									arrow
-									placement="bottom"
-									trigger={['click']}
-									menu={{
-										selectedKeys: [currentAppId],
-										items:
-											appList?.map(item => ({
-												key: item.id,
-												label: <div>{item.info.name}</div>,
-												onClick: () => {
-													router.push(`/chat/${item.id}`)
-													setCurrentAppId(item.id)
-												},
-												icon: (
-													<LucideIcon
-														name="bot"
-														size={18}
-													/>
-												),
-											})) || [],
-									}}
-								>
-									<div className="flex flex-1 cursor-pointer items-center overflow-hidden">
-										<span className="inline-block w-full cursor-pointer truncate">
-											{currentApp?.config?.info?.name}
-										</span>
-										<DownCircleTwoTone className="ml-1" />
-									</div>
-								</Dropdown>
-							</div>
-						) : null}
+		<div className="bg-theme-main-bg text-theme-text flex h-full min-h-0 flex-col">
+			<header className="border-theme-splitter flex min-h-14 shrink-0 items-center justify-between gap-3 border-b px-4">
+				<Dropdown trigger={['click']} placement="bottomLeft" menu={{
+					selectedKeys: [requestedApp.id],
+					items: [
+						...appList.map(item => ({ key: item.id, label: item.info?.name || item.id,
+							onClick: () => { if (item.id !== requestedApp.id) startSwitch(() => router.push(`/chat/${item.id}`)) },
+						})),
+						{ type: 'divider' },
+						{ key: 'apps', label: <Link href="/apps">查看应用列表</Link> },
+						{ key: 'appearance', label: '外观', children: ThemeModeOptions.map(({ value, label }) => ({
+							key: value, label, onClick: () => setThemeMode(value),
+						})) },
+						{ key: 'sign-out', label: '退出登录', onClick: () => void signOut({ callbackUrl: '/login' }) },
+					],
+				}}>
+					<button type="button" aria-label={`切换应用，当前为${requestedApp.info?.name || '应用'}`}
+						className="hover:bg-[var(--theme-bg-color)] flex min-w-0 cursor-pointer items-center gap-2 rounded-xl px-2 py-1.5 text-sm font-semibold transition-colors">
+						{activeApp && <AppIcon size="small" />}
+						<span className="truncate">{requestedApp.info?.name || '应用'}</span>
+						{switching ? <Spin size="small" /> : <ChevronDown size={15} className="shrink-0" aria-hidden="true" />}
+					</button>
+				</Dropdown>
+				{session?.user?.role === 'admin' && <Link href="/app-management" className="hover:bg-[var(--theme-bg-color)] shrink-0 rounded-lg px-3 py-1.5 text-sm">管理后台</Link>}
+			</header>
+			<div className="min-h-0 flex-1">
+				{activeApp ? <MainLayout key={requestedApp.id} initLoading={false} /> : (
+					<div className="grid h-full place-items-center">
+						{failedAppId === requestedApp.id ? <Result status="error" title="应用加载失败" extra={<Button onClick={() => {
+							setFailedAppId(undefined)
+							setLoadAttempt(attempt => attempt + 1)
+						}}>重试</Button>} /> : <Spin size="large" />}
 					</div>
 				)}
-			/>
-		</>
+			</div>
+		</div>
 	)
 }
 
 const ChatLayoutWrapper = () => {
-	const router = useRouter()
 	const searchParams = useSearchParams()
 	const { userId } = useAuth()
-	const [difyApi, setDifyApi] = useState<DifyApi | null>(null)
-	const [appExists, setAppExists] = useState(true)
 	const { t } = useTranslation()
 
 	// Initialize globalParams from URL
@@ -148,70 +107,25 @@ const ChatLayoutWrapper = () => {
 		}
 	}, [])
 
-	const [selectedAppId, setSelectedAppId] = useState<string>('')
-	const [initLoading, setInitLoading] = useState(false)
-	const [appList, setAppList] = useState<IDifyAppItem[]>([])
-
 	const { appId } = useParams<{ appId: string }>()
-	const [currentApp, _setCurrentApp2] = useState<any>()
-	const [error, setError] = useState<Error | null>(null)
-
-	const isMobile = useIsMobile()
-
-	const { runAsync: getAppList } = useRequest(() => appService.getApps(), {
-		manual: true,
-		onSuccess: result => {
-			flushSync(() => setAppList(result))
-			if (isMobile && !result?.length) {
-				router.replace('/apps')
-				return
-			}
-			if (appId) {
-				setSelectedAppId(appId as string)
-			} else if (!selectedAppId && result?.length) {
-				setSelectedAppId(result[0]?.id || '')
-			}
-		},
-		onError: error => {
-			setError(error)
-			console.error(error)
-		},
-		onFinally: () => setInitLoading(false),
+	const { data: appList, loading, error } = useRequest(async () => {
+		const result = await appService.getApps()
+		if (!Array.isArray(result)) throw new Error('无法获取应用列表')
+		return result
 	})
+	const app = appId ? appList?.find(item => item.id === appId) : appList?.[0]
+	const difyApi = useMemo(() => app && userId ? createDifyApiInstance({
+		...app.requestConfig,
+		appId: app.id,
+		user: userId,
+	}) : null, [app, userId])
 
 	useEffect(() => {
-		if (!selectedAppId || !userId) return
-		try {
-			setError(null)
-			const appItem = appList.find(item => item.id === selectedAppId)
-			if (!appItem) {
-				setAppExists(false)
-				return
-			}
-			setDifyApi(
-				createDifyApiInstance({
-					appId: appItem.id,
-					user: userId,
-					...appItem.requestConfig,
-				}) as DifyApi,
-			)
-			setAppExists(true)
-		} catch (err) {
-			console.error(err)
-			setError(err as Error)
-		}
-	}, [selectedAppId, appList, userId])
-
-	useMount(() => {
-		getAppList()
-	})
-
-	useEffect(() => {
-		useDifyChatStore.getState().setCurrentAppId(selectedAppId)
-		useDifyChatStore.getState().setCurrentApp(currentApp)
-		useDifyChatStore.getState().setAppLoading(initLoading)
-		useDifyChatStore.getState().setDifyApi(difyApi)
-	}, [selectedAppId, currentApp, initLoading, difyApi])
+		const store = useDifyChatStore.getState()
+		store.setCurrentAppId(app?.id || '')
+		store.setAppLoading(loading)
+		store.setDifyApi(difyApi)
+	}, [app?.id, loading, difyApi])
 
 	if (error) {
 		return (
@@ -233,7 +147,7 @@ const ChatLayoutWrapper = () => {
 		)
 	}
 
-	if (initLoading || (!difyApi && appExists)) {
+	if (loading || !appList || (app && !difyApi)) {
 		return (
 			<div className="flex h-full w-full items-center justify-center">
 				<Spin
@@ -244,12 +158,10 @@ const ChatLayoutWrapper = () => {
 		)
 	}
 
-	if (!difyApi) return null
-
-	if (!selectedAppId || !appExists) {
+	if (!app || !difyApi) {
 		return (
 			<div className="flex h-full w-full items-center justify-center">
-				<Empty description={t('app.no_config_default_text')} />
+				<Empty description={t('app.no_config_default_text')}><Link href="/apps" className="hub-action">返回应用列表</Link></Empty>
 			</div>
 		)
 	}

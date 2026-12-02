@@ -64,8 +64,10 @@ export class DifyApi {
 	/**
 	 * 获取应用参数
 	 */
-	getAppParameters = () => {
-		return this.baseRequest.get('/parameters') as Promise<IGetAppParametersResponse>
+	getAppParameters = async (): Promise<IGetAppParametersResponse> => {
+		const response = await this.baseRequest.baseRequest('/parameters', { method: 'GET' })
+		if (!response.ok) throw new Error(`获取应用参数失败 (${response.status})`)
+		return response.json()
 	}
 
 	/**

@@ -3,7 +3,7 @@ import { CheckCircleFilled, ExclamationCircleFilled, LoadingOutlined } from '@an
 import { Attachments, AttachmentsProps, Sender } from '@ant-design/x'
 import { IFile } from '@/lib/api'
 import { useDifyChatStore } from '@/lib/core'
-import { ChevronUp, Paperclip, Plus, X } from 'lucide-react'
+import { ChevronUp, Paperclip, Plus, Send, X } from 'lucide-react'
 import { useMount } from 'ahooks'
 import { Badge, Button, GetProp, GetRef, message } from 'antd'
 import { RcFile } from 'antd/es/upload'
@@ -44,13 +44,14 @@ interface IMessageSenderProps {
 	 * 是否禁用输入
 	 */
 	disabled?: boolean
+	prefill?: { text: string }
 }
 
 /**
  * 用户消息发送区
  */
 export const MessageSender = (props: IMessageSenderProps) => {
-	const { isRequesting, onSubmit, className, onCancel, disabled } = props
+	const { isRequesting, onSubmit, className, onCancel, disabled, prefill } = props
 	const { difyApi } = useDifyChatStore()
 	const currentApp = useDifyChatStore(s => s.currentApp)
 	const [content, setContent] = useState('')
@@ -68,6 +69,12 @@ export const MessageSender = (props: IMessageSenderProps) => {
 	const senderRef = useRef<GetRef<typeof Sender>>(null)
 	const currentConversationId = useDifyChatStore(s => s.currentConversationId)
 	const searchParams = useSearchParams()
+
+	useEffect(() => {
+		if (!prefill) return
+		setContent(prefill.text)
+		senderRef.current?.focus({ cursor: 'end' })
+	}, [prefill])
 
 	// 初始化时，从 URL 参数中获取 sender_text 并解码
 	useMount(() => {
@@ -159,8 +166,8 @@ export const MessageSender = (props: IMessageSenderProps) => {
 	const senderHeader = open || readingClipboard ? (
 		<div className="px-3 pt-3">
 			<PhotoProvider>
-				<div className="flex items-center gap-2 rounded-2xl bg-theme-bg p-2">
-					<div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+				<div className="flex items-center gap-2 rounded-2xl px-1 pt-1">
+					<div className="flex max-h-32 min-w-0 flex-1 flex-wrap items-center gap-2 overflow-y-auto">
 						{files.map(file => (
 							<div key={file.uid} className="group relative shrink-0 rounded-xl bg-theme-main-bg">
 								{file.thumbUrl ? (
@@ -293,6 +300,45 @@ export const MessageSender = (props: IMessageSenderProps) => {
 	// 是否允许文件上传
 	const enableFileUpload = currentApp?.parameters?.file_upload?.enabled
 
+	const hasImage = files.some(file => Boolean(file.thumbUrl))
+	const imageOnly = !content.trim() && hasImage
+	const canSubmitImage = !disabled && !audio2TextLoading && !isRequesting
+		&& files.every(file => file.status === 'done' && fileIdMap.has(file.uid))
+	const sendIcon = <Send size={16} className="-scale-x-100" aria-hidden="true" />
+
+	const submitMessage = async (text: string) => {
+		if (!text.trim() && !hasImage) {
+			message.error('内容不能为空')
+			return
+		}
+		// 当文件存在时，判断是否所有文件都已上传完成
+		if (files?.length && !files.every(item => item.status === 'done')) {
+			message.error('请等待所有文件上传完成')
+			return
+		}
+		await onSubmit(text.trim() ? text : '', {
+			files:
+				files?.map(file => {
+					const fileType = getDifyFileType(
+						file.name.toLowerCase(),
+						currentApp?.parameters?.file_upload?.allowed_file_types || [],
+					)
+					return {
+						...file,
+						type: fileType || 'custom',
+						transfer_method: 'local_file',
+						upload_file_id: fileIdMap.get(file.uid) as string,
+					}
+				}) || [],
+		})
+		setContent('')
+		previewUrls.current.forEach(url => URL.revokeObjectURL(url))
+		previewUrls.current.clear()
+		setFileIdMap(new Map())
+		setFiles([])
+		setOpen(false)
+	}
+
 	return (
 		<div
 			onKeyDownCapture={event => {
@@ -318,27 +364,11 @@ export const MessageSender = (props: IMessageSenderProps) => {
 			header={senderHeader}
 			value={content}
 			onChange={onChange}
-			prefix={
-				enableFileUpload ? (
-					// 附件上传按钮
-					<Badge dot={files.length > 0 && !open}>
-						<Button
-							onClick={() => setOpen(!open)}
-							type="text"
-							aria-label={open ? "收起附件" : "打开附件"}
-							aria-expanded={open}
-							className="!rounded-full"
-							icon={<Paperclip size={17} strokeWidth={1.75} aria-hidden="true" />}
-						/>
-					</Badge>
-				) : null
-			}
-			style={{
-				borderRadius: 20,
-			}}
+			suffix={false}
+			placeholder="输入问题，或粘贴截图…"
 			loading={isRequesting}
 			disabled={disabled || audio2TextLoading}
-			className={className}
+			className={`hub-composer ${className ?? ''}`}
 			onPasteFile={
 				enableFileUpload
 					? (files: FileList) => {
@@ -352,38 +382,37 @@ export const MessageSender = (props: IMessageSenderProps) => {
 						}
 					: undefined
 			}
-			onSubmit={async content => {
-				if (!content) {
-					message.error('内容不能为空')
-					return
+			onSubmit={submitMessage}
+			onKeyDown={event => {
+				if (imageOnly && canSubmitImage && event.key === 'Enter' && !event.nativeEvent.isComposing
+					&& !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
+					event.preventDefault()
+					void submitMessage('')
+					return false
 				}
-				// 当文件存在时，判断是否所有文件都已上传完成
-				if (files?.length && !files.every(item => item.status === 'done')) {
-					message.error('请等待所有文件上传完成')
-					return
-				}
-				await onSubmit(content, {
-					files:
-						files?.map(file => {
-							const fileType = getDifyFileType(
-								file.name,
-								currentApp?.parameters?.file_upload?.allowed_file_types || [],
-							)
-							return {
-								...file,
-								type: fileType || 'custom',
-								transfer_method: 'local_file',
-								upload_file_id: fileIdMap.get(file.uid) as string,
-							}
-						}) || [],
-				})
-				setContent('')
-				previewUrls.current.forEach(url => URL.revokeObjectURL(url))
-				previewUrls.current.clear()
-				setFileIdMap(new Map())
-				setFiles([])
-				setOpen(false)
 			}}
+			footer={(defaultActions, { components: { SendButton, SpeechButton } }) => (
+				<div className="flex items-center justify-between gap-2 px-2 pb-2">
+					<div>
+						{enableFileUpload && (
+							<Badge dot={files.length > 0 && !open}>
+								<Button type="text" className="!rounded-full" aria-label={open ? '收起附件' : '打开附件'}
+									aria-expanded={open} icon={<Paperclip size={17} strokeWidth={1.75} aria-hidden="true" />}
+									onClick={() => setOpen(!open)} />
+							</Badge>
+						)}
+					</div>
+					{isRequesting ? defaultActions : (
+						<div className="flex items-center gap-2">
+							{allowSpeechConfig && <SpeechButton />}
+							{imageOnly ? (
+								<Button type="primary" className="!rounded-xl" aria-label="发送图片" disabled={!canSubmitImage}
+									icon={sendIcon} onClick={() => void submitMessage('')} />
+							) : <SendButton aria-label="发送" className="!rounded-xl" icon={sendIcon} />}
+						</div>
+					)}
+				</div>
+			)}
 			onCancel={onCancel}
 		/>
 		</div>

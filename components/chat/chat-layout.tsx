@@ -1,16 +1,16 @@
 import {
 	EditOutlined,
-	MenuOutlined,
 	MinusCircleOutlined,
 	PlusCircleOutlined,
 } from '@ant-design/icons'
 import { IConversationItem } from '@/lib/core'
-import { IDifyAppItem, useDifyChatStore } from '@/lib/core'
+import { useDifyChatStore } from '@/lib/core'
 import { generateUuidV4, isTempId, useIsMobile } from '@/lib/helpers'
 import { ThemeModeEnum, ThemeModeLabelEnum, useThemeContext } from '@/lib/theme'
 import {
 	Button,
 	Dropdown,
+	Drawer,
 	Empty,
 	Form,
 	GetProp,
@@ -23,16 +23,13 @@ import {
 	Tooltip,
 } from 'antd'
 import dayjs from 'dayjs'
-import { ChevronLeft, ChevronRight, Ellipsis, List, Plus, Search } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Ellipsis, List, Maximize2, Minimize2, Plus, Search } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
 import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useLocalStorageState } from 'ahooks'
-import AppIcon from '@/components/chat/chatbox/app-icon'
-import { AppInfo } from '@/components/chat/chatbox/app-info'
 import { LucideIcon } from '@/components/shared'
 import { ConversationList } from '@/components/chat/conversation-list'
-import { ConversationSearch } from '@/components/chat/conversation-list/search'
-import { HeaderLayout } from '@/components/shared'
+import { ConversationSearch, useConversationSearch } from '@/components/chat/conversation-list/search'
 import ChatboxWrapper from '@/components/chat/chatbox-wrapper'
 import { DEFAULT_CONVERSATION_NAME } from '@/components/chat/constants-index'
 import { useLatest } from '@/hooks/use-latest'
@@ -48,14 +45,6 @@ interface IChatLayoutProps {
 	 */
 	extComponents?: React.ReactNode
 	/**
-	 * 自定义中心标题
-	 */
-	renderCenterTitle?: (appInfo?: IDifyAppItem['info']) => React.ReactNode
-	/**
-	 * 自定义右侧头部内容
-	 */
-	renderRightHeader?: () => React.ReactNode
-	/**
 	 * 是否正在加载应用配置
 	 */
 	initLoading: boolean
@@ -64,9 +53,11 @@ interface IChatLayoutProps {
 export default function ChatLayout(props: IChatLayoutProps) {
 	const { t, i18n } = useTranslation()
 	const difyApi = useDifyChatStore(s => s.difyApi)
-	const { extComponents, renderCenterTitle, initLoading } = props
+	const { extComponents, initLoading } = props
 	const [sidebarOpen, setSidebarOpen] = useState(true)
 	const [searchOpen, setSearchOpen] = useState(false)
+	const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false)
+	const historySearch = useConversationSearch(difyApi)
 	const [nextRecentPage, setNextRecentPage] = useState<string>()
 	const [loadingMore, setLoadingMore] = useState(false)
 	const listRun = useRef(0)
@@ -182,6 +173,8 @@ export default function ChatLayout(props: IChatLayoutProps) {
 			conversation_id: conversationId,
 			name,
 		})
+		setConversations(previous => previous.map(item => item.id === conversationId ? { ...item, name } : item))
+		historySearch.renameResult(conversationId, name)
 		getConversationItems()
 	}
 
@@ -237,6 +230,8 @@ export default function ChatLayout(props: IChatLayoutProps) {
 			})
 		} else {
 			await difyApi?.deleteConversation(conversationId)
+			historySearch.removeResult(conversationId)
+			setConversations(previous => previous.filter(item => item.id !== conversationId))
 			if (conversationId === currentConversationId) {
 				setCurrentConversationId('')
 			}
@@ -383,50 +378,59 @@ export default function ChatLayout(props: IChatLayoutProps) {
 		return conversations.filter(item => item.updated_at >= cutoff)
 	}, [conversations])
 
-	// 对话列表（包括加载和缺省状态）
-	const conversationListWithEmpty = useMemo(() => {
-		return (
-			<Spin spinning={conversationListLoading}>
-				{recentConversations.length ? (
+	const visibleConversations = historySearch.active ? historySearch.results : recentConversations
+	const selectConversation = (id: string) => {
+		const item = historySearch.results.find(result => result.id === id)
+		if (item) {
+			setConversations(previous => previous.some(existing => existing.id === id) ? previous : [...previous, item])
+		}
+		setCurrentConversationId(id)
+		setMobileHistoryOpen(false)
+	}
+
+	const conversationListWithEmpty = (
+		<>
+			<div className="mb-1 flex items-center justify-between px-2 text-xs text-theme-desc">
+				<span>{historySearch.active ? '搜索结果' : '最近对话'}</span>
+				{historySearch.active && <Button size="small" type="text" onClick={historySearch.clear}>清空</Button>}
+			</div>
+			<Spin spinning={!historySearch.active && conversationListLoading}>
+				{visibleConversations.length > 0 ? (
 					<ConversationList
 						renameConversationPromise={onRenameConversation}
 						deleteConversationPromise={onDeleteConversation}
-						items={recentConversations.map(item => {
-							return {
-								key: item.id,
-								label: item.name,
-							}
-						})}
+						items={visibleConversations.map(item => ({ key: item.id, label: item.name,
+							...(historySearch.active && { date: dayjs.unix(item.updated_at).format('YYYY-MM-DD') }),
+						}))}
 						activeKey={currentConversationId}
-						onActiveChange={id => {
-							setCurrentConversationId(id)
-						}}
+						onActiveChange={selectConversation}
 					/>
-				) : (
-					<div className="flex h-full w-full items-center justify-center">
-						<Empty
-							className="pt-6"
-							description={t('chat.no_data_default')}
-						/>
-					</div>
-				)}
+				) : (!historySearch.busy && !historySearch.error && (
+					<Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
+						description={historySearch.active ? '没有匹配的对话' : t('chat.no_data_default')} />
+				))}
 			</Spin>
-		)
-	}, [
-		recentConversations,
-		conversationListLoading,
-		currentConversationId,
-		onRenameConversation,
-		onDeleteConversation,
-		setCurrentConversationId,
-	])
+			{historySearch.busy && <div role="status" className="flex items-center gap-2 px-2 py-3 text-xs text-theme-desc"><Spin size="small" /> 正在搜索…</div>}
+			{historySearch.error && (
+				<div role="alert" className="px-2 pt-2 text-xs">
+					{historySearch.error}
+					<Button size="small" type="link" onClick={() => void historySearch.search(historySearch.filters)}>重试</Button>
+				</div>
+			)}
+			{historySearch.nextPage && !historySearch.busy && !historySearch.error && (
+				<Button type="text" size="small" block onClick={() => void historySearch.search(historySearch.filters, historySearch.nextPage)}>
+					继续搜索更早的对话
+				</Button>
+			)}
+		</>
+	)
 
 	useEffect(() => {
 		useDifyChatStore.getState().setConversations(conversations)
 		useDifyChatStore.getState().setCurrentConversationId(currentConversationId)
 	}, [conversations, currentConversationId])
 
-	const moreConversations = nextRecentPage && (
+	const moreConversations = !historySearch.active && nextRecentPage && (
 		<Button type="text" className="mt-1 w-full" icon={<Ellipsis size={18} />} loading={loadingMore}
 			title="加载更多最近两年的会话" aria-label="加载更多最近两年的会话"
 			onClick={() => void getConversationItems(false, undefined, nextRecentPage)} />
@@ -443,51 +447,14 @@ export default function ChatLayout(props: IChatLayoutProps) {
 
 	useEffect(() => {
 		document.documentElement.classList.toggle('wide-screen', isWideScreen)
+		return () => { document.documentElement.classList.remove('wide-screen') }
 	}, [isWideScreen])
 
 	return (
 		<>
 			<div className={`bg-theme-bg flex h-full min-h-0 w-full flex-col overflow-hidden`}>
-				{/* 头部 */}
-				<HeaderLayout
-					title={renderCenterTitle?.(currentApp?.config?.info)}
-					rightIcon={
-						isMobile ? (
-							<Dropdown
-								menu={{
-									className: '!pb-3 w-[80vw]',
-									activeKey: currentConversationId,
-									items: mobileMenuItems,
-								}}
-							>
-								<MenuOutlined className="text-xl" />
-							</Dropdown>
-						) : null
-					}
-					renderRightIcons={
-						isMobile
-							? undefined
-							: ({ theme, github }) => (
-									<div className="flex items-center gap-4">
-										<div
-											className="flex cursor-pointer items-center"
-											onClick={() => setIsWideScreen(!isWideScreen)}
-											title={isWideScreen ? '切换窄屏' : '切换宽屏'}
-										>
-											<LucideIcon
-												name={isWideScreen ? 'shrink' : 'stretch-horizontal'}
-												size={20}
-											/>
-										</div>
-										{theme}
-										{github}
-									</div>
-								)
-					}
-				/>
-
 				{/* Main */}
-				<div className="bg-theme-main-bg flex min-h-0 flex-1 overflow-hidden rounded-t-3xl">
+				<div className="bg-theme-main-bg flex min-h-0 flex-1 overflow-hidden">
 					{appLoading || initLoading ? (
 						<div className="absolute top-0 left-0 z-50 flex h-full w-full items-center justify-center">
 							<Spin spinning />
@@ -496,16 +463,16 @@ export default function ChatLayout(props: IChatLayoutProps) {
 						<>
 							{/* 左侧对话列表 */}
 							<div
-								className={`hidden md:!flex ${sidebarOpen ? 'w-72' : 'w-14'} border-r-theme-splitter h-full flex-col border-0 border-r border-solid transition-all`}
+								className={`hidden md:!flex ${sidebarOpen ? 'w-60' : 'w-14'} bg-theme-bg border-r-theme-splitter h-full shrink-0 flex-col border-r transition-[width]`}
 							>
 								{sidebarOpen ? (
 									<>
-										{currentApp.config.info ? <AppInfo /> : null}
-										<div className="mx-4 mt-3 flex shrink-0 items-center gap-2">
+										<div className="mx-3 mt-4 flex shrink-0 items-center gap-2">
 											<Button
 												disabled={disableNewButton}
 												onClick={onAddConversation}
-												className="border-theme text-theme-text min-w-0 flex-1 !rounded-lg"
+												type="text"
+												className="hub-new-chat min-w-0 flex-1 !justify-start !rounded-xl !font-medium"
 												icon={<Plus size={16} strokeWidth={1.75} aria-hidden="true" />}
 											>
 												{t('chat.new_chat')}
@@ -513,18 +480,13 @@ export default function ChatLayout(props: IChatLayoutProps) {
 											{searchButton}
 										</div>
 										{/* 🌟 对话管理 */}
-										<div className="mt-3 min-h-0 flex-1 overflow-y-auto px-4">
+										<div className="mt-4 min-h-0 flex-1 overflow-y-auto px-3">
 											{conversationListWithEmpty}
 											{moreConversations}
 										</div>
 									</>
 								) : (
 									<div className="flex flex-1 flex-col items-center justify-start pt-6">
-										{/* 应用图标 */}
-										<div className="mb-1.5 flex items-center justify-center">
-											<AppIcon size="small" />
-										</div>
-
 										{/* 新增对话 */}
 										<Tooltip
 											title="新增对话"
@@ -532,7 +494,7 @@ export default function ChatLayout(props: IChatLayoutProps) {
 										>
 											<span className="my-0.5 inline-flex">
 												<button type="button" aria-label={t('chat.new_chat')} disabled={disableNewButton}
-													className="grid size-9 shrink-0 place-items-center rounded-xl text-theme-text transition-colors hover:bg-theme-bg focus-visible:bg-theme-bg cursor-pointer disabled:cursor-not-allowed disabled:opacity-45"
+													className="grid size-9 shrink-0 place-items-center rounded-xl text-theme-text transition-colors hover:bg-[var(--theme-splitter-color)] focus-visible:bg-[var(--theme-splitter-color)] cursor-pointer disabled:cursor-not-allowed disabled:opacity-45"
 													onClick={onAddConversation}>
 													<Plus size={19} strokeWidth={1.75} aria-hidden="true" />
 												</button>
@@ -551,7 +513,7 @@ export default function ChatLayout(props: IChatLayoutProps) {
 											placement="rightTop"
 										>
 											<button type="button" aria-label="对话列表"
-												className="grid size-9 shrink-0 place-items-center rounded-xl text-theme-text transition-colors hover:bg-theme-bg focus-visible:bg-theme-bg cursor-pointer">
+												className="grid size-9 shrink-0 place-items-center rounded-xl text-theme-text transition-colors hover:bg-[var(--theme-splitter-color)] focus-visible:bg-[var(--theme-splitter-color)] cursor-pointer">
 												<List size={18} strokeWidth={1.75} aria-hidden="true" />
 											</button>
 										</Popover>
@@ -559,28 +521,46 @@ export default function ChatLayout(props: IChatLayoutProps) {
 									</div>
 								)}
 
-								<div className="border-theme-splitter flex h-12 items-center justify-center border-0 border-t border-solid">
+								<div className="flex h-12 shrink-0 items-center justify-center gap-1">
 									<Tooltip
 										title={sidebarOpen ? t('chat.sidebar_close') : t('chat.sidebar_open')}
 										placement="right"
 									>
 										<button type="button" aria-label={sidebarOpen ? t('chat.sidebar_close') : t('chat.sidebar_open')}
 											aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(!sidebarOpen)}
-											className="grid size-9 shrink-0 place-items-center rounded-xl text-theme-text transition-colors hover:bg-theme-bg focus-visible:bg-theme-bg cursor-pointer">
+											className="grid size-9 shrink-0 place-items-center rounded-xl text-theme-text transition-colors hover:bg-[var(--theme-splitter-color)] focus-visible:bg-[var(--theme-splitter-color)] cursor-pointer">
 											{sidebarOpen ? <ChevronLeft size={19} strokeWidth={1.75} aria-hidden="true" />
 												: <ChevronRight size={19} strokeWidth={1.75} aria-hidden="true" />}
 										</button>
 									</Tooltip>
+									{sidebarOpen && (
+										<Button type="text" title={isWideScreen ? '切换窄屏' : '切换宽屏'}
+											aria-label={isWideScreen ? '切换窄屏' : '切换宽屏'}
+											icon={isWideScreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+											onClick={() => setIsWideScreen(!isWideScreen)} />
+									)}
 								</div>
 							</div>
 
 							{/* 右侧聊天窗口 - 移动端全屏 */}
 							<div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+								<div className="flex h-12 shrink-0 items-center gap-2 px-4 md:px-6">
+									{isMobile && <Button type="text" aria-label="打开历史会话" icon={<List size={18} />}
+										onClick={() => setMobileHistoryOpen(true)} />}
+									<h1 className="truncate text-sm font-semibold" title={currentConversationInfo?.name}>
+										{!currentConversationId || isTempId(currentConversationId) ? t('chat.new_chat') : currentConversationInfo?.name || t('chat.new_chat')}
+									</h1>
+									{isMobile && <Dropdown menu={{ activeKey: currentConversationId, items: mobileMenuItems }} trigger={['click']}>
+										<Button type="text" aria-label="对话操作" icon={<Ellipsis size={18} />} />
+									</Dropdown>}
+								</div>
+								<div className="min-h-0 flex-1">
 								<ChatboxWrapper
 									conversationListLoading={conversationListLoading}
 									onAddConversation={onAddConversation}
-									conversationItemsChangeCallback={() => getConversationItems(false)}
+									conversationItemsChangeCallback={getConversationItems}
 								/>
+								</div>
 							</div>
 						</>
 					) : (
@@ -594,15 +574,22 @@ export default function ChatLayout(props: IChatLayoutProps) {
 				</div>
 			</div>
 
+			{isMobile && <Drawer placement="left" title="历史会话" size={300}
+				open={mobileHistoryOpen && !searchOpen} onClose={() => setMobileHistoryOpen(false)}
+				extra={searchButton}>
+				{conversationListWithEmpty}
+				{moreConversations}
+			</Drawer>}
 			{searchOpen && difyApi && (
 				<ConversationSearch
-					key={difyApi.options.appId}
-					api={difyApi}
+					filters={historySearch.filters}
 					onClose={() => setSearchOpen(false)}
-					onSelect={item => {
-						setConversations(previous => previous.some(existing => existing.id === item.id) ? previous : [...previous, item])
-						setCurrentConversationId(item.id)
+					onClear={() => { historySearch.clear(); setSearchOpen(false) }}
+					onSearch={filters => {
 						setSearchOpen(false)
+						if (isMobile) setMobileHistoryOpen(true)
+						else setSidebarOpen(true)
+						void historySearch.search(filters)
 					}}
 				/>
 			)}

@@ -1,6 +1,6 @@
 // import { useXAgent, useXChat, XStream } from '@ant-design/x'
 import { useXChat, XRequest } from '@ant-design/x-sdk'
-import { IFile, IHumanInputRequiredEvent } from '@/lib/api'
+import { IHumanInputRequiredEvent } from '@/lib/api'
 import { Roles } from '@/lib/core'
 import { isTempId } from '@/lib/helpers'
 import { FormInstance } from 'antd'
@@ -14,6 +14,8 @@ import { useAuth } from '../use-auth'
 import { useDifyChatStore } from '@/lib/core/store'
 import { CustomInput, CustomOutput, CustomProvider } from './x-provider'
 
+const IMAGE_ONLY_QUERY = '请分析这张截图'
+
 interface IUseXOptions {
 	latestProps: React.MutableRefObject<{
 		conversationId: string | undefined
@@ -21,7 +23,6 @@ interface IUseXOptions {
 		difyApi?: DifyApi
 	}>
 	entryForm: FormInstance<Record<string, unknown>>
-	filesRef: React.MutableRefObject<IFile[]>
 	onConversationIdChange: (id: string) => void
 	onTaskIdChange: (id: string) => void
 	onHumanInputRequired?: (data: IHumanInputRequiredEvent) => void
@@ -32,7 +33,6 @@ interface IUseXOptions {
 export const useX = (options: IUseXOptions) => {
 	const {
 		latestProps,
-		filesRef,
 		onTaskIdChange,
 		entryForm,
 		getNextSuggestions,
@@ -69,13 +69,15 @@ export const useX = (options: IUseXOptions) => {
 					fetch: async (_, options) => {
 						const body = options?.body ? JSON.parse(options.body as string) : {}
 
-						// 实时获取 inputs 和 files，确保获取到的是最新值
+						// 表单取当前值，附件使用本次发送携带的数据
 						const currentInputs = entryForm.getFieldsValue() || {}
-						const currentFiles = filesRef.current || []
+						const currentFiles: CustomInput['files'] = body.files ?? []
 
-						// 覆盖 body 中的 inputs 和 files
 						body.inputs = currentInputs
 						body.files = currentFiles
+						if (!body.query?.trim() && currentFiles.some(file => file.type === 'image')) {
+							body.query = IMAGE_ONLY_QUERY
+						}
 						const { conversationId } = latestProps.current
 						if (!body.conversation_id && conversationId && !isTempId(conversationId)) {
 							body.conversation_id = conversationId
@@ -88,7 +90,7 @@ export const useX = (options: IUseXOptions) => {
 					params: {
 						// 这里传入空对象是为了满足类型要求，实际请求时会在 fetch 中获取最新值
 						inputs: {},
-						files: filesRef.current || [],
+						files: [],
 						user,
 						response_mode: RESPONSE_MODE,
 						query: '',

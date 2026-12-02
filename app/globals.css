@@ -413,3 +413,67 @@ declare namespace JSX {
 html.wide-screen .md\:max-w-\[720px\] {
 	max-width: none;
 }
+
+/* Chat controls use one surface for attachments, input and actions */
+.hub-composer.ant-sender,
+.hub-composer.ant-sender:focus-within {
+	background: var(--theme-bg-color);
+	border: 1px solid var(--theme-splitter-color);
+	border-radius: 22px;
+	box-shadow: none;
+}
+
+.hub-composer .ant-sender-content {
+	padding: 10px 13px 2px;
+}
+
+.hub-composer .ant-sender-input:focus {
+	outline: none;
+	box-shadow: none;
+}
+
+.hub-composer.ant-sender:focus-within {
+	border-color: color-mix(in srgb, var(--theme-text-color) 15%, transparent);
+}
+
+.hub-new-chat.ant-btn {
+	background: color-mix(in srgb, var(--theme-text-color) 7%, transparent);
+}
+
+.hub-new-chat.ant-btn:not(:disabled):hover {
+	background: color-mix(in srgb, var(--theme-text-color) 11%, transparent);
+}
+
+.hub-action {
+	padding: 6px 12px;
+	border-radius: 10px;
+	background: color-mix(in srgb, var(--theme-primary-color) 10%, transparent);
+	color: var(--theme-primary-color);
+	font-size: 14px;
+	cursor: pointer;
+}
+
+.hub-action:hover {
+	background: color-mix(in srgb, var(--theme-primary-color) 17%, transparent);
+}
+
+.hub-login-submit.ant-btn-primary:not(:disabled) {
+	background: color-mix(in srgb, var(--theme-primary-color) 10%, transparent);
+	color: var(--theme-primary-color);
+	box-shadow: none;
+}
+
+.hub-login-submit.ant-btn-primary:not(:disabled):hover {
+	background: color-mix(in srgb, var(--theme-primary-color) 17%, transparent);
+	color: var(--theme-primary-color);
+}
+
+.hub-admin .ant-table-thead > tr > th {
+	background: var(--theme-main-bg-color);
+	color: var(--theme-desc-color);
+	font-weight: 500;
+}
+
+.hub-admin .ant-table-thead > tr > th::before {
+	display: none;
+}

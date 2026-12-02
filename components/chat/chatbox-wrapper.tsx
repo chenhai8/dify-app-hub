@@ -77,7 +77,6 @@ export default function ChatboxWrapper(props: IChatboxWrapperProps) {
 
 	const defaultRequestLimit = 10
 
-	const filesRef = useRef<IFile[]>([])
 
 	/**
 	 * 获取下一轮问题建议
@@ -272,7 +271,6 @@ export default function ChatboxWrapper(props: IChatboxWrapperProps) {
 
 	const { abort, isRequesting, onRequest, messages, setMessages, reconnectWorkflow } = useX({
 		latestProps,
-		filesRef,
 		onConversationIdChange: id => {
 			setMessagesloadingEnabled(false)
 			conversationItemsChangeCallback(false, id)
@@ -365,7 +363,6 @@ export default function ChatboxWrapper(props: IChatboxWrapperProps) {
 		nextContent: string,
 		options?: { files?: IFile[]; inputs?: Record<string, unknown> },
 	) => {
-		filesRef.current = options?.files || []
 		onRequest({
 			query: nextContent,
 			files: options?.files || [],
@@ -475,7 +472,7 @@ export default function ChatboxWrapper(props: IChatboxWrapperProps) {
 		) : null
 
 	return (
-		<div className="flex h-screen flex-1 flex-col overflow-hidden">
+		<div className="flex h-full min-h-0 flex-col overflow-hidden">
 			<div className="relative flex-1 overflow-hidden">
 				{initLoading ? (
 					<div className="absolute left-0 top-0 z-50 flex h-full w-full items-center justify-center">

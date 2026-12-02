@@ -256,6 +256,7 @@ export const Chatbox = (props: ChatboxProps) => {
 		currentApp?.config?.extConfig?.conversation?.openingStatement?.displayMode
 
 	// 是否展示开场白
+	const [suggestedDraft, setSuggestedDraft] = useState<{ text: string }>()
 	const promptsVisible = useMemo(() => {
 		if (openingStatementMode === OpeningStatementDisplayMode.Always) {
 			return true
@@ -264,114 +265,109 @@ export const Chatbox = (props: ChatboxProps) => {
 	}, [openingStatementMode, items, conversationId])
 
 	return (
-		<div className="relative mx-auto my-0 box-border flex h-full w-full flex-col gap-4 overflow-hidden">
-			<div className="h-full w-full overflow-hidden pt-1 pb-24">
-				<div
-					id="scrollableDiv"
-					ref={scrollContainerRef}
+		<div className="relative mx-auto my-0 box-border flex h-full min-h-0 w-full flex-col overflow-hidden">
+			<div
+				id="scrollableDiv"
+				className="min-h-0 flex-1"
+				ref={scrollContainerRef}
+				style={{
+					overflow: 'auto',
+					display: 'flex',
+					flexDirection: 'column-reverse',
+				}}
+				onWheel={handleUserScroll}
+				onTouchMove={handleUserScroll}
+				onMouseDown={handleUserScroll}
+			>
+				<InfiniteScroll
+					scrollableTarget="scrollableDiv"
+					hasMore={hasMore}
+					next={onLoadMore}
+					dataLength={messageItems.length}
+					loader={
+						<div style={{ textAlign: 'center' }}>
+							<Spin
+								indicator={<RedoOutlined spin />}
+								size="small"
+							/>
+						</div>
+					}
+					inverse
 					style={{
-						height: '100%',
-						overflow: 'auto',
 						display: 'flex',
 						flexDirection: 'column-reverse',
+						minHeight: '100%',
 					}}
-					onWheel={handleUserScroll}
-					onTouchMove={handleUserScroll}
-					onMouseDown={handleUserScroll}
 				>
-					<InfiniteScroll
-						scrollableTarget="scrollableDiv"
-						hasMore={hasMore}
-						next={onLoadMore}
-						dataLength={messageItems.length}
-						loader={
-							<div style={{ textAlign: 'center' }}>
-								<Spin
-									indicator={<RedoOutlined spin />}
-									size="small"
-								/>
-							</div>
-						}
-						inverse
-						style={{
-							display: 'flex',
-							flexDirection: 'column-reverse',
-							// 减去除消息列表外其他纵向元素的高度
-							minHeight: 'calc(100vh - 10.25rem)',
-						}}
-					>
-						<div className="mx-auto box-border w-full flex-1 px-3 pb-6 md:max-w-[720px] md:px-6">
-							{/* 🌟 消息列表 */}
-							<Bubble.List
-								items={items}
-								role={roles}
-							/>
+					<div className={`mx-auto box-border w-full px-3 pb-3 md:max-w-[720px] md:px-6 ${items.length || hitlForm ? 'flex-1' : 'hidden'}`}>
+						{/* 🌟 消息列表 */}
+						<Bubble.List
+							items={items}
+							role={roles}
+						/>
 
-							{hitlForm}
+						{hitlForm}
 
-							{/* 下一步问题建议 当存在消息列表，且非正在对话时才展示 */}
-							{nextSuggestions?.length && items.length && !isRequesting ? (
-								<div className="mt-3 py-3">
-									<div className="text-desc">🤔 你可能还想问:</div>
-									<div>
-										{nextSuggestions?.map(item => {
-											return (
+						{/* 下一步问题建议 当存在消息列表，且非正在对话时才展示 */}
+						{nextSuggestions?.length && items.length && !isRequesting ? (
+							<div className="mt-3 py-3">
+								<div className="text-desc">🤔 你可能还想问:</div>
+								<div>
+									{nextSuggestions?.map(item => {
+										return (
+											<div
+												key={item}
+												className="mt-3 flex items-center"
+											>
 												<div
-													key={item}
-													className="mt-3 flex items-center"
+													className="border-theme-border text-theme-desc flex max-w-full shrink-0 cursor-pointer items-center rounded-lg border border-solid p-2 text-sm"
+													onClick={() => {
+														onPromptsItemClick(item)
+													}}
 												>
-													<div
-														className="border-theme-border text-theme-desc flex max-w-full shrink-0 cursor-pointer items-center rounded-lg border border-solid p-2 text-sm"
-														onClick={() => {
-															onPromptsItemClick(item)
-														}}
-													>
-														<span className="truncate">{item}</span>
-														<ArrowRightOutlined className="ml-1" />
-													</div>
+													<span className="truncate">{item}</span>
+													<ArrowRightOutlined className="ml-1" />
 												</div>
-											)
-										})}
-									</div>
+											</div>
+										)
+									})}
 								</div>
-							) : null}
-						</div>
-						{/* 🌟 欢迎占位 + 对话参数 */}
+							</div>
+						) : null}
+					</div>
+					{/* 🌟 欢迎占位 + 对话参数 */}
+					<div className={items.length || hitlForm ? '' : 'flex flex-1 items-center'}>
 						<WelcomePlaceholder
 							showPrompts={promptsVisible}
-							onPromptItemClick={onPromptsItemClick}
+							onPromptItemClick={text => setSuggestedDraft({ text })}
 							formFilled={isFormFilled}
 							onStartConversation={onStartConversation}
 							conversationId={conversationId}
 							entryForm={entryForm}
 						/>
-					</InfiniteScroll>
-				</div>
-				<div
-					className="bg-theme-main-bg absolute bottom-0 left-1/2 box-border w-full px-3 md:max-w-[720px] md:px-6"
-					style={{
-						transform: 'translateX(-50%)',
-					}}
-				>
-					<MessageSender
-						onSubmit={async (...params) => {
-							return validateAndGenErrMsgs(entryForm).then(res => {
-								if (res.isSuccess) {
-									return onSubmit(...params)
-								} else {
-									message.error(res.errMsgs)
-									return Promise.reject(`表单校验失败: ${res.errMsgs}`)
-								}
-							})
-						}}
-						isRequesting={isRequesting}
-						disabled={disabled}
-						className="!text-theme-text w-full"
-						onCancel={onCancel}
-					/>
-					<div className="text-theme-desc h-8 truncate text-center text-sm leading-8">
-						{currentApp?.site?.custom_disclaimer || t('system.default_disclaimer_content')}
 					</div>
+				</InfiniteScroll>
+			</div>
+			<div className="bg-theme-main-bg mx-auto box-border w-full shrink-0 px-3 pt-2 md:max-w-[720px] md:px-6">
+				<MessageSender
+					prefill={suggestedDraft}
+					onSubmit={async (...params) => {
+						return validateAndGenErrMsgs(entryForm).then(res => {
+							if (res.isSuccess) {
+								return onSubmit(...params)
+							} else {
+								message.error(res.errMsgs)
+								return Promise.reject(`表单校验失败: ${res.errMsgs}`)
+							}
+						})
+					}}
+					isRequesting={isRequesting}
+					disabled={disabled}
+					className="!text-theme-text w-full"
+					onCancel={onCancel}
+				/>
+				<div className="text-theme-desc h-8 truncate text-center text-sm leading-8">
+					{currentApp?.site?.custom_disclaimer || t('system.default_disclaimer_content')}
 				</div>
 			</div>
 		</div>

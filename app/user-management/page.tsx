@@ -159,11 +159,10 @@ export default function UserManagementPage() {
 	]
 
 	return (
-		<div className="h-full w-full px-6">
-			<div className="mb-6 flex items-center justify-between">
+		<div className="min-w-0 w-full">
+			<div className="mb-5 flex items-center justify-between gap-3">
 				<div>
 					<h1 className="text-2xl font-bold">用户管理</h1>
-					<p className="mt-1 text-gray-600">管理系统用户账户</p>
 				</div>
 				<Button
 					type="primary"

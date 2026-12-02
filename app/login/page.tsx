@@ -1,13 +1,9 @@
 'use client'
 
-import { LockOutlined, UserOutlined } from '@ant-design/icons'
-import { Button, Card, Form, Input, message } from 'antd'
+import { Button, Form, Input, message } from 'antd'
 import { getSession, signIn } from 'next-auth/react'
-import Image from 'next/image'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useSearchParams } from 'next/navigation'
 import { useState } from 'react'
-
-import LogoIcon from '@/assets/images/logo.png'
 
 interface LoginForm {
 	email: string
@@ -16,7 +12,6 @@ interface LoginForm {
 
 export default function LoginPage() {
 	const [loading, setLoading] = useState(false)
-	const router = useRouter()
 	const searchParams = useSearchParams()
 	const initEmail = searchParams.get('email') || ''
 
@@ -48,47 +43,40 @@ export default function LoginPage() {
 	}
 
 	return (
-		<div className="bg-theme-bg flex min-h-screen items-center justify-center">
-			<Card className="w-full max-w-md dark:bg-gray-700">
-				<div className="mb-8 text-center">
-					<div className="mb-4 flex justify-center">
-						<Image
-							src={LogoIcon}
-							width={64}
-							height={64}
-							alt="Dify App Hub Platform"
-						/>
-					</div>
-					<h1 className="text-2xl font-bold">Dify App Hub Platform</h1>
-					<p className="mt-2">请登录您的账户</p>
-				</div>
+		<main className="bg-theme-main-bg text-theme-text grid min-h-dvh place-items-center px-6 py-12">
+			<section className="w-full max-w-[340px]" aria-labelledby="login-heading">
+				<h1 id="login-heading" className="mb-6 text-2xl font-semibold tracking-tight">登录 App Hub</h1>
 
 				<Form
 					name="login"
 					onFinish={onFinish}
-					autoComplete="off"
+					layout="vertical"
 					size="large"
 					initialValues={initEmail ? { email: initEmail } : undefined}
 				>
 					<Form.Item
 						name="email"
+						label="邮箱"
 						rules={[
 							{ required: true, message: '请输入邮箱地址' },
 							{ type: 'email', message: '请输入有效的邮箱地址' },
 						]}
 					>
 						<Input
-							prefix={<UserOutlined />}
+							autoComplete="username"
+							className="!rounded-xl"
 							placeholder="邮箱地址"
 						/>
 					</Form.Item>
 
 					<Form.Item
 						name="password"
+						label="密码"
 						rules={[{ required: true, message: '请输入密码' }]}
 					>
 						<Input.Password
-							prefix={<LockOutlined />}
+							autoComplete="current-password"
+							className="!rounded-xl"
 							placeholder="密码"
 						/>
 					</Form.Item>
@@ -97,15 +85,15 @@ export default function LoginPage() {
 						<Button
 							type="primary"
 							htmlType="submit"
-							className="w-full"
+							className="hub-login-submit w-full !rounded-xl"
 							loading={loading}
 						>
 							登录
 						</Button>
 					</Form.Item>
-					<div className="mb-2 text-right text-sm">账号及密码请联系管理员</div>
+					<div className="text-theme-desc text-center text-xs">账号及密码请联系管理员</div>
 				</Form>
-			</Card>
-		</div>
+			</section>
+		</main>
 	)
 }

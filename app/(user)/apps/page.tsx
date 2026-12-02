@@ -1,103 +1,46 @@
 'use client'
 
-import { TagOutlined } from '@ant-design/icons'
 import { AppModeLabels } from '@/lib/core'
-import { useIsMobile } from '@/lib/helpers'
 import { useRequest } from 'ahooks'
-import { Col, Empty, message, Row } from 'antd'
-import { useRouter } from 'next/navigation'
+import { Empty, Spin, message } from 'antd'
+import { Bot } from 'lucide-react'
+import Link from 'next/link'
 
-import { LucideIcon } from '@/components/shared'
 import appService from '@/services/app'
 
 export default function AppListPage() {
-	const router = useRouter()
-	const isMobile = useIsMobile()
-
-	const { data: list } = useRequest(() => appService.getApps(), {
+	const { data: list, loading, error, refresh } = useRequest(() => appService.getApps(), {
 		onError: error => {
-			message.error(`获取应用列表失败: ${error}`)
+			message.error('获取应用列表失败')
 			console.error(error)
 		},
 	})
 
 	return (
-		<div className="relative flex h-screen w-full flex-col overflow-hidden">
-			<div className="flex items-center px-3 py-2">
-				<LucideIcon
-					name="layout-grid"
-					size={16}
-					className="mr-1"
-				/>
-				应用列表
+		<main className="bg-theme-main-bg text-theme-text h-full min-h-0 overflow-y-auto">
+			<div className="mx-auto w-full max-w-3xl px-5 py-8 md:px-8">
+				<h1 className="mb-5 text-2xl font-semibold tracking-tight">应用列表</h1>
+				{loading && !list && <div className="grid min-h-36 place-items-center"><Spin /></div>}
+				{error && <div role="alert" className="flex items-center gap-3 py-4 text-sm">
+					应用列表加载失败 <button type="button" className="hub-action" onClick={refresh}>重试</button>
+				</div>}
+				{!loading && !error && !list?.length && <Empty description="暂无应用数据，请联系管理员配置" />}
+				<ul>
+					{list?.map(item => (
+						<li key={item.id} className="border-theme-splitter flex items-center gap-3 border-b py-4">
+							<div className="bg-theme-bg text-theme-text grid size-10 shrink-0 place-items-center rounded-xl">
+								<Bot size={19} strokeWidth={1.65} aria-hidden="true" />
+							</div>
+							<div className="min-w-0 flex-1">
+								<h2 className="truncate font-medium">{item.info?.name || '应用信息缺失'}</h2>
+								{item.info?.description && <p className="text-theme-desc line-clamp-2 text-xs leading-relaxed">{item.info.description}</p>}
+								{item.info?.mode && <p className="text-theme-desc mt-0.5 text-xs">{[AppModeLabels[item.info.mode], ...(item.info.tags ?? [])].filter(Boolean).join(' · ')}</p>}
+							</div>
+							{item.info && <Link href={`/chat/${item.id}`} aria-label={`打开${item.info.name}`} className="hub-action shrink-0">打开</Link>}
+						</li>
+					))}
+				</ul>
 			</div>
-			<div className="box-border flex-1 overflow-x-hidden overflow-y-auto rounded-t-3xl py-6">
-				{list?.length ? (
-					<Row
-						gutter={[16, 16]}
-						className="px-3 md:px-6"
-					>
-						{list.map(item => {
-							if (!item.info) {
-								return (
-									<Col
-										key={item.id}
-										span={isMobile ? 24 : 6}
-									>
-										<div className="hover:border-primary bg-theme-main-bg border-theme text-theme-text cursor-pointer rounded-2xl border p-3">
-											应用信息缺失，请检查
-										</div>
-									</Col>
-								)
-							}
-							const hasTags = item.info.tags?.length
-							return (
-								<Col
-									key={item.id}
-									span={isMobile ? 24 : 6}
-								>
-									<div
-										className="hover:border-primary hover:text-primary bg-theme-main-bg border-theme cursor-pointer rounded-2xl border p-3"
-										onClick={() => router.push(`/chat/${item.id}`)}
-									>
-										<div className="flex items-center overflow-hidden">
-											<div className="border-theme bg-theme-btn-bg flex h-10 w-10 items-center justify-center rounded-lg border">
-												<LucideIcon
-													name="bot"
-													className="text-theme-text text-xl"
-												/>
-											</div>
-											<div className="ml-3 flex-1 overflow-hidden">
-												<div className="text-theme-text truncate font-semibold">
-													{item.info.name}
-												</div>
-												<div className="text-theme-desc text-xs">
-													{item.info.mode ? AppModeLabels[item.info.mode] : 'unknown'}
-												</div>
-											</div>
-										</div>
-										<div className="text-theme-desc mt-3 line-clamp-2 text-sm">
-											{item.info.description || '该应用暂无描述'}
-										</div>
-										<div className="text-theme-desc mt-3 flex items-center truncate text-xs">
-											{hasTags && (
-												<>
-													<TagOutlined className="mr-2" />
-													{item.info.tags.join('、')}
-												</>
-											)}
-										</div>
-									</div>
-								</Col>
-							)
-						})}
-					</Row>
-				) : (
-					<div className="flex h-full items-center justify-center">
-						<Empty description="暂无应用数据，请联系管理员配置" />
-					</div>
-				)}
-			</div>
-		</div>
+		</main>
 	)
 }

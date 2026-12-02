@@ -50,10 +50,10 @@ export default function AppManagementPage() {
 
 	return (
 		<>
-			<div className="h-full flex-1 overflow-auto px-6">
-				<div className="mb-3 flex items-center justify-between">
+			<div className="min-w-0 w-full">
+				<div className="mb-5 flex items-center justify-between gap-3">
 					<div className="flex items-center">
-						<Title level={3}>应用配置</Title>
+						<Title level={3} className="!mb-0">应用管理</Title>
 					</div>
 					<Button
 						type="primary"

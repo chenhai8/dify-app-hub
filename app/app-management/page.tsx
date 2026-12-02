@@ -70,14 +70,14 @@ export default function AppManagementPage() {
 					rowKey="id"
 					dataSource={list}
 					loading={listLoading}
-					scroll={{ x: 1200 }}
+					tableLayout="fixed"
+					className="hub-app-management-table"
 					columns={[
 						{
 							title: '名称',
 							dataIndex: 'info.name',
 							key: 'info.name',
-							width: 180,
-							fixed: 'left',
+							width: '13%',
 							ellipsis: true,
 							render: (_text, record) => {
 								return record.info.name
@@ -87,7 +87,7 @@ export default function AppManagementPage() {
 							title: '类型',
 							dataIndex: 'info.mode',
 							key: 'info.mode',
-							width: 200,
+							width: '15%',
 							render: (_mode: AppModeEnums, record) => {
 								return record.info.mode
 									? AppModeNames[(record.info.mode || AppModeEnums.CHATBOT) as AppModeEnums]
@@ -107,7 +107,7 @@ export default function AppManagementPage() {
 							title: '标签',
 							dataIndex: 'info.tags',
 							key: 'info.tags',
-							width: 144,
+							width: '11%',
 							render: (_text, record) => {
 								return record.info.tags?.length ? (
 									<Space size={[4, 4]} wrap>
@@ -122,7 +122,7 @@ export default function AppManagementPage() {
 							title: '状态',
 							dataIndex: 'isEnabled',
 							key: 'isEnabled',
-							width: 104,
+							width: '7%',
 							render: (_text, record) => {
 								return record.isEnabled === 1 ? (
 									<Tag color="success">已启用</Tag>
@@ -134,10 +134,9 @@ export default function AppManagementPage() {
 						{
 							title: '操作',
 							key: 'action',
-							width: 304,
-							fixed: 'right',
+							width: '24%',
 							render: (_, record) => (
-								<Space size={12}>
+								<Space size={[10, 0]} wrap className="max-w-full">
 									<Button
 										className="!px-0"
 										type="link"

@@ -13,7 +13,10 @@ import 'react-photo-view/dist/react-photo-view.css'
 
 import { FileTypeMap, getDifyFileType, getFileExtByName } from './utils'
 
-const UPLOAD_STATUS_MIN_MS = 180
+const UPLOAD_STATUS_MIN_MS = 450
+const PREVIEW_READY_TIMEOUT_MS = 1500
+const PREPARING_PREVIEW = '正在准备预览…'
+const UPLOADING_ATTACHMENT = '正在上传…'
 const CLIPBOARD_HINT_TIMEOUT_MS = 2000
 
 interface IMessageSenderProps {
@@ -70,9 +73,11 @@ export const MessageSender = (props: IMessageSenderProps) => {
 	const [files, setFiles] = useState<GetProp<AttachmentsProps, 'items'>>([])
 	const [fileIdMap, setFileIdMap] = useState<Map<string, string>>(new Map())
 	const previewUrls = useRef(new Map<string, string>())
+	const pendingPreviews = useRef(new Map<string, () => void>())
 	useEffect(() => () => {
 		previewUrls.current.forEach(url => URL.revokeObjectURL(url))
 		previewUrls.current.clear()
+		pendingPreviews.current.forEach(ready => ready())
 	}, [])
 	const recordedChunks = useRef<Blob[]>([])
 	const [audio2TextLoading, setAudio2TextLoading] = useState(false)
@@ -123,6 +128,22 @@ export const MessageSender = (props: IMessageSenderProps) => {
 		return result
 	}, [currentApp?.parameters?.file_upload])
 
+	const waitForPreview = (uid: string) => new Promise<void>(resolve => {
+		const ready = () => {
+			clearTimeout(timeout)
+			pendingPreviews.current.delete(uid)
+			resolve()
+		}
+		const timeout = setTimeout(ready, PREVIEW_READY_TIMEOUT_MS)
+		pendingPreviews.current.set(uid, ready)
+	})
+
+	const closeAttachments = () => {
+		setOpen(false)
+		stopClipboardHint()
+		pendingPreviews.current.forEach(ready => ready())
+	}
+
 	const handleUpload = async (file: File) => {
 		const ext = getFileExtByName(file.name)?.toLowerCase()
 		if (allowedFileTypes.length > 0 && !allowedFileTypes.includes(ext!)) {
@@ -130,18 +151,23 @@ export const MessageSender = (props: IMessageSenderProps) => {
 			return
 		}
 		const uid = `attachment-${Date.now()}-${Math.random().toString(36).slice(2)}`
+		const isImage = file.type.startsWith('image/')
 		const previewUrl = URL.createObjectURL(file)
+		const previewReady = isImage ? waitForPreview(uid) : Promise.resolve()
 		previewUrls.current.set(uid, previewUrl)
 		setOpen(true)
 		setFiles(previous => [...previous, {
 			uid, name: file.name, size: file.size, type: file.type,
-			status: 'uploading', description: '正在上传…',
-			thumbUrl: file.type.startsWith('image/') ? previewUrl : undefined,
+			status: 'uploading', description: isImage ? PREPARING_PREVIEW : UPLOADING_ATTACHMENT,
+			thumbUrl: isImage ? previewUrl : undefined,
 		}])
 		try {
-			// Give the browser a paint opportunity before starting the request
+			// 等本地缩略图触发 load，再让浏览器先绘制这一帧
+			await previewReady
 			await new Promise<void>(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)))
 			if (!previewUrls.current.has(uid)) return
+			setFiles(previous => previous.map(item => item.uid === uid
+				? { ...item, description: UPLOADING_ATTACHMENT } : item))
 			const startedAt = performance.now()
 			const result = await difyApi!.uploadFile(file)
 			const remaining = UPLOAD_STATUS_MIN_MS - (performance.now() - startedAt)
@@ -164,11 +190,13 @@ export const MessageSender = (props: IMessageSenderProps) => {
 		const url = previewUrls.current.get(uid)
 		if (url) URL.revokeObjectURL(url)
 		previewUrls.current.delete(uid)
+		pendingPreviews.current.get(uid)?.()
 		setFileIdMap(previous => { const next = new Map(previous); next.delete(uid); return next })
 		setFiles(previous => previous.filter(file => file.uid !== uid))
 	}
 
-	const uploadStatus = files.some(file => file.status === 'uploading') ? '正在上传…'
+	const uploadStatus = files.some(file => file.description === UPLOADING_ATTACHMENT) ? UPLOADING_ATTACHMENT
+		: files.some(file => file.description === PREPARING_PREVIEW) ? PREPARING_PREVIEW
 		: files.some(file => file.status === 'error') ? '上传失败，请重试' : ''
 
 	const senderHeader = open ? (
@@ -181,7 +209,12 @@ export const MessageSender = (props: IMessageSenderProps) => {
 								{file.thumbUrl ? (
 									<PhotoView src={file.thumbUrl}>
 										<button type="button" aria-label={`预览图片 ${file.name}`} className="block cursor-zoom-in rounded-xl">
-											<img src={file.thumbUrl} alt="" className="h-14 w-14 rounded-xl object-contain" />
+											<img src={file.thumbUrl} alt="" decoding="async" className="h-14 w-14 rounded-xl object-contain"
+												onLoad={event => {
+													const ready = pendingPreviews.current.get(file.uid)
+													if (ready) void event.currentTarget.decode().then(ready, ready)
+												}}
+												onError={() => pendingPreviews.current.get(file.uid)?.()} />
 										</button>
 									</PhotoView>
 								) : (
@@ -190,7 +223,7 @@ export const MessageSender = (props: IMessageSenderProps) => {
 								<span role="img" aria-label={file.description} title={file.description}
 									className="pointer-events-none absolute top-1 left-1 flex rounded-full bg-theme-main-bg text-sm">
 									{file.status === 'done' && <CheckCircleFilled style={{ color: '#16843d' }} />}
-									{file.status === 'uploading' && <LoadingOutlined spin className="text-blue-600" />}
+									{file.description === UPLOADING_ATTACHMENT && <LoadingOutlined spin className="text-blue-600" />}
 									{file.status === 'error' && <ExclamationCircleFilled className="text-red-600" />}
 								</span>
 								<button type="button" aria-label={`移除附件 ${file.name}`}
@@ -207,14 +240,14 @@ export const MessageSender = (props: IMessageSenderProps) => {
 						</button>
 						<span role="status" aria-live="polite" className="text-theme-desc text-xs">
 							{uploadStatus && <>
-								{!files.some(file => file.status === 'error') && <LoadingOutlined spin className="mr-1" />}
+								{uploadStatus === UPLOADING_ATTACHMENT && <LoadingOutlined spin className="mr-1" />}
 								{uploadStatus}
 							</>}
 						</span>
 					</div>
 					<button type="button" aria-label="收起附件" title="收起附件"
 						className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full text-theme-desc transition-colors hover:bg-theme-main-bg hover:text-theme-text"
-						onClick={() => { setOpen(false); stopClipboardHint() }}>
+						onClick={closeAttachments}>
 						<ChevronUp size={17} strokeWidth={1.75} aria-hidden="true" />
 					</button>
 				</div>
@@ -355,12 +388,13 @@ export const MessageSender = (props: IMessageSenderProps) => {
 			onPasteCapture={event => {
 				stopClipboardHint()
 				if (!canAddAttachment) return
-				const pasted = event.clipboardData.files
-				if (!pasted.length) return
+				const items = Array.from(event.clipboardData.items).filter(item => item.kind === 'file')
+				const count = items.length || event.clipboardData.files.length
+				if (!count) return
 				event.preventDefault()
 				event.stopPropagation()
-				if (pasted.length > 1) { message.warning('请逐个粘贴文件'); return }
-				const file = pasted.item(0)
+				if (count > 1) { message.warning('请逐个粘贴文件'); return }
+				const file = items[0]?.getAsFile() ?? event.clipboardData.files.item(0)
 				if (file) void handleUpload(file)
 			}}
 			onDragOver={event => {
@@ -408,7 +442,7 @@ export const MessageSender = (props: IMessageSenderProps) => {
 							<Badge dot={files.length > 0 && !open}>
 								<Button type="text" className="!rounded-full" aria-label={open ? '收起附件' : '打开附件'}
 									aria-expanded={open} icon={<Paperclip size={17} strokeWidth={1.75} aria-hidden="true" />}
-									onClick={() => setOpen(!open)} />
+									onClick={() => open ? closeAttachments() : setOpen(true)} />
 							</Badge>
 						)}
 						{readingClipboard && <span role="status" className="text-theme-desc text-xs">

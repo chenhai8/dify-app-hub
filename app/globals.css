@@ -477,3 +477,20 @@ html.wide-screen .md\:max-w-\[720px\] {
 .hub-admin .ant-table-thead > tr > th::before {
 	display: none;
 }
+
+.hub-app-management-table .ant-table-cell {
+	overflow-wrap: anywhere;
+}
+
+@media (max-width: 767px) {
+	.hub-app-management-table .ant-table-cell {
+		padding-inline: 5px;
+	}
+
+	.hub-app-management-table .ant-btn-link {
+		height: auto;
+		min-height: 28px;
+		max-width: 100%;
+		white-space: normal;
+	}
+}

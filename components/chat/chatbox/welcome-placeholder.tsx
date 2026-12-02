@@ -43,9 +43,9 @@ export const WelcomePlaceholder = (props: IWelcomePlaceholderProps) => {
 	return (
 		<div className="mx-auto flex w-full flex-col gap-4 px-4 md:max-w-[720px] md:px-6">
 			{showPrompts && (openingStatement || suggestions.length > 0) && (
-				<div className="mx-auto max-w-[36rem] py-5 text-center">
+				<div className="mx-auto max-w-[36rem] py-2 text-center">
 					{openingStatement && (
-						<div className="text-theme-text text-lg leading-relaxed font-semibold text-balance md:text-xl">
+						<div className="text-theme-desc text-sm leading-relaxed font-normal [&_*]:!font-normal [&_*]:!text-sm">
 							{/<[^>]*>/.test(openingStatement)
 								? <div dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(openingStatement) }} />
 								: <p className="whitespace-pre-line">{openingStatement}</p>}

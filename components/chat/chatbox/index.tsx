@@ -264,6 +264,9 @@ export const Chatbox = (props: ChatboxProps) => {
 		return !items?.length && isTempId(conversationId)
 	}, [openingStatementMode, items, conversationId])
 
+	const hasConversationContent = items.length > 0 || Boolean(hitlForm)
+	const messageDirection = hasConversationContent ? 'column-reverse' : 'column'
+
 	return (
 		<div className="relative mx-auto my-0 box-border flex h-full min-h-0 w-full flex-col overflow-hidden">
 			<div
@@ -273,7 +276,7 @@ export const Chatbox = (props: ChatboxProps) => {
 				style={{
 					overflow: 'auto',
 					display: 'flex',
-					flexDirection: 'column-reverse',
+					flexDirection: messageDirection,
 				}}
 				onWheel={handleUserScroll}
 				onTouchMove={handleUserScroll}
@@ -292,14 +295,14 @@ export const Chatbox = (props: ChatboxProps) => {
 							/>
 						</div>
 					}
-					inverse
+					inverse={hasConversationContent}
 					style={{
 						display: 'flex',
-						flexDirection: 'column-reverse',
+						flexDirection: messageDirection,
 						minHeight: '100%',
 					}}
 				>
-					<div className={`mx-auto box-border w-full px-3 pb-3 md:max-w-[720px] md:px-6 ${items.length || hitlForm ? 'flex-1' : 'hidden'}`}>
+					<div className={`mx-auto box-border w-full px-3 pb-3 md:max-w-[720px] md:px-6 ${hasConversationContent ? 'flex-1' : 'hidden'}`}>
 						{/* 🌟 消息列表 */}
 						<Bubble.List
 							items={items}
@@ -336,16 +339,14 @@ export const Chatbox = (props: ChatboxProps) => {
 						) : null}
 					</div>
 					{/* 🌟 欢迎占位 + 对话参数 */}
-					<div className={items.length || hitlForm ? '' : 'flex flex-1 items-center'}>
-						<WelcomePlaceholder
-							showPrompts={promptsVisible}
-							onPromptItemClick={text => setSuggestedDraft({ text })}
-							formFilled={isFormFilled}
-							onStartConversation={onStartConversation}
-							conversationId={conversationId}
-							entryForm={entryForm}
-						/>
-					</div>
+					<WelcomePlaceholder
+						showPrompts={promptsVisible}
+						onPromptItemClick={text => setSuggestedDraft({ text })}
+						formFilled={isFormFilled}
+						onStartConversation={onStartConversation}
+						conversationId={conversationId}
+						entryForm={entryForm}
+					/>
 				</InfiniteScroll>
 			</div>
 			<div className="bg-theme-main-bg mx-auto box-border w-full shrink-0 px-3 pt-2 md:max-w-[720px] md:px-6">

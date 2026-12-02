@@ -98,7 +98,6 @@ export default function AppManagementPage() {
 							title: '描述',
 							dataIndex: 'info.description',
 							key: 'info.description',
-							width: 300,
 							ellipsis: true,
 							render: (_text, record) => {
 								return record.info.description || '暂无描述'
@@ -108,10 +107,10 @@ export default function AppManagementPage() {
 							title: '标签',
 							dataIndex: 'info.tags',
 							key: 'info.tags',
-							width: 200,
+							width: 144,
 							render: (_text, record) => {
 								return record.info.tags?.length ? (
-									<Space>
+									<Space size={[4, 4]} wrap>
 										{record.info.tags.map((tag: string) => (
 											<Tag key={`${record.id}__${tag}`}>{tag}</Tag>
 										))}
@@ -123,7 +122,7 @@ export default function AppManagementPage() {
 							title: '状态',
 							dataIndex: 'isEnabled',
 							key: 'isEnabled',
-							width: 140,
+							width: 104,
 							render: (_text, record) => {
 								return record.isEnabled === 1 ? (
 									<Tag color="success">已启用</Tag>
@@ -135,10 +134,10 @@ export default function AppManagementPage() {
 						{
 							title: '操作',
 							key: 'action',
-							width: 280,
+							width: 304,
 							fixed: 'right',
 							render: (_, record) => (
-								<Space size="middle">
+								<Space size={12}>
 									<Button
 										className="!px-0"
 										type="link"

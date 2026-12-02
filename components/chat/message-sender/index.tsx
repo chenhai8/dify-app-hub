@@ -1,19 +1,20 @@
 // @ts-nocheck
 import { CheckCircleFilled, ExclamationCircleFilled, LoadingOutlined } from '@ant-design/icons'
-import { Attachments, AttachmentsProps, Sender } from '@ant-design/x'
+import { AttachmentsProps, Sender } from '@ant-design/x'
 import { IFile } from '@/lib/api'
 import { useDifyChatStore } from '@/lib/core'
 import { ChevronUp, Paperclip, Plus, Send, X } from 'lucide-react'
 import { useMount } from 'ahooks'
 import { Badge, Button, GetProp, GetRef, message } from 'antd'
-import { RcFile } from 'antd/es/upload'
 import { useSearchParams } from 'pure-react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { flushSync } from 'react-dom'
 import { PhotoProvider, PhotoView } from 'react-photo-view'
 import 'react-photo-view/dist/react-photo-view.css'
 
 import { FileTypeMap, getDifyFileType, getFileExtByName } from './utils'
+
+const UPLOAD_STATUS_MIN_MS = 180
+const CLIPBOARD_HINT_TIMEOUT_MS = 2000
 
 interface IMessageSenderProps {
 	/**
@@ -57,6 +58,15 @@ export const MessageSender = (props: IMessageSenderProps) => {
 	const [content, setContent] = useState('')
 	const [open, setOpen] = useState(false)
 	const [readingClipboard, setReadingClipboard] = useState(false)
+	const clipboardHintTimeout = useRef<ReturnType<typeof setTimeout>>()
+	const filePicker = useRef<HTMLInputElement>(null)
+
+	const stopClipboardHint = () => {
+		clearTimeout(clipboardHintTimeout.current)
+		setReadingClipboard(false)
+	}
+
+	useEffect(() => () => clearTimeout(clipboardHintTimeout.current), [])
 	const [files, setFiles] = useState<GetProp<AttachmentsProps, 'items'>>([])
 	const [fileIdMap, setFileIdMap] = useState<Map<string, string>>(new Map())
 	const previewUrls = useRef(new Map<string, string>())
@@ -113,30 +123,29 @@ export const MessageSender = (props: IMessageSenderProps) => {
 		return result
 	}, [currentApp?.parameters?.file_upload])
 
-	const handleUpload = async (file: RcFile) => {
+	const handleUpload = async (file: File) => {
 		const ext = getFileExtByName(file.name)?.toLowerCase()
 		if (allowedFileTypes.length > 0 && !allowedFileTypes.includes(ext!)) {
 			message.error(`不支持的文件类型: ${ext}`)
 			return
 		}
-		const uid = file.uid || `paste-${Date.now()}-${Math.random().toString(36).slice(2)}`
+		const uid = `attachment-${Date.now()}-${Math.random().toString(36).slice(2)}`
 		const previewUrl = URL.createObjectURL(file)
 		previewUrls.current.set(uid, previewUrl)
-		// 使用本地地址预览，避免附件组件反复读取原始图片后才渲染列表
-		flushSync(() => {
-			setOpen(true)
-			setReadingClipboard(false)
-			setFiles(previous => [...previous, {
-				uid, name: file.name, size: file.size, type: file.type,
-				status: 'uploading', description: '正在上传…',
-				thumbUrl: file.type.startsWith('image/') ? previewUrl : undefined,
-			}])
-		})
+		setOpen(true)
+		setFiles(previous => [...previous, {
+			uid, name: file.name, size: file.size, type: file.type,
+			status: 'uploading', description: '正在上传…',
+			thumbUrl: file.type.startsWith('image/') ? previewUrl : undefined,
+		}])
 		try {
-			// 先让浏览器绘制附件，再开始上传，避免快速请求吞掉中间状态
-			await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+			// Give the browser a paint opportunity before starting the request
+			await new Promise<void>(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)))
 			if (!previewUrls.current.has(uid)) return
+			const startedAt = performance.now()
 			const result = await difyApi!.uploadFile(file)
+			const remaining = UPLOAD_STATUS_MIN_MS - (performance.now() - startedAt)
+			if (remaining > 0) await new Promise(resolve => setTimeout(resolve, remaining))
 			if (!result?.id) throw new Error('上传接口未返回文件标识')
 			if (!previewUrls.current.has(uid)) return
 			setFileIdMap(previous => new Map(previous).set(uid, result.id))
@@ -159,11 +168,10 @@ export const MessageSender = (props: IMessageSenderProps) => {
 		setFiles(previous => previous.filter(file => file.uid !== uid))
 	}
 
-	const uploadStatus = readingClipboard ? '正在读取剪贴板…'
-		: files.some(file => file.status === 'uploading') ? '正在上传…'
+	const uploadStatus = files.some(file => file.status === 'uploading') ? '正在上传…'
 		: files.some(file => file.status === 'error') ? '上传失败，请重试' : ''
 
-	const senderHeader = open || readingClipboard ? (
+	const senderHeader = open ? (
 		<div className="px-3 pt-3">
 			<PhotoProvider>
 				<div className="flex items-center gap-2 rounded-2xl px-1 pt-1">
@@ -192,17 +200,11 @@ export const MessageSender = (props: IMessageSenderProps) => {
 								</button>
 							</div>
 						))}
-						<Attachments
-							beforeUpload={file => { void handleUpload(file); return false }}
-							items={[]}
-							placeholder={type => type === 'drop' ? { title: '松开鼠标添加附件' } : null}
-							getDropContainer={() => senderRef.current?.nativeElement}
-						>
-							<button type="button" aria-label="添加附件" title="添加附件"
-								className="grid size-9 cursor-pointer place-items-center rounded-xl bg-theme-main-bg text-theme-text transition-opacity hover:opacity-75">
-								<Plus size={18} strokeWidth={1.75} aria-hidden="true" />
-							</button>
-						</Attachments>
+						<button type="button" aria-label="添加附件" title="添加附件"
+							className="grid size-9 cursor-pointer place-items-center rounded-xl bg-theme-main-bg text-theme-text transition-opacity hover:opacity-75"
+							onClick={() => filePicker.current?.click()}>
+							<Plus size={18} strokeWidth={1.75} aria-hidden="true" />
+						</button>
 						<span role="status" aria-live="polite" className="text-theme-desc text-xs">
 							{uploadStatus && <>
 								{!files.some(file => file.status === 'error') && <LoadingOutlined spin className="mr-1" />}
@@ -212,7 +214,7 @@ export const MessageSender = (props: IMessageSenderProps) => {
 					</div>
 					<button type="button" aria-label="收起附件" title="收起附件"
 						className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full text-theme-desc transition-colors hover:bg-theme-main-bg hover:text-theme-text"
-						onClick={() => { setOpen(false); setReadingClipboard(false) }}>
+						onClick={() => { setOpen(false); stopClipboardHint() }}>
 						<ChevronUp size={17} strokeWidth={1.75} aria-hidden="true" />
 					</button>
 				</div>
@@ -300,6 +302,7 @@ export const MessageSender = (props: IMessageSenderProps) => {
 	// 是否允许文件上传
 	const enableFileUpload = currentApp?.parameters?.file_upload?.enabled
 
+	const canAddAttachment = enableFileUpload && !disabled && !isRequesting && !audio2TextLoading
 	const hasImage = files.some(file => Boolean(file.thumbUrl))
 	const imageOnly = !content.trim() && hasImage
 	const canSubmitImage = !disabled && !audio2TextLoading && !isRequesting
@@ -342,22 +345,42 @@ export const MessageSender = (props: IMessageSenderProps) => {
 	return (
 		<div
 			onKeyDownCapture={event => {
-				if (enableFileUpload && !disabled && !isRequesting && !audio2TextLoading && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v') {
-					flushSync(() => setReadingClipboard(true))
+				if (canAddAttachment && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v') {
+					setReadingClipboard(true)
+					clearTimeout(clipboardHintTimeout.current)
+					clipboardHintTimeout.current = setTimeout(stopClipboardHint, CLIPBOARD_HINT_TIMEOUT_MS)
 				}
 			}}
-			onBlurCapture={() => setReadingClipboard(false)}
+			onBlurCapture={stopClipboardHint}
 			onPasteCapture={event => {
-				setReadingClipboard(false)
-				if (!enableFileUpload || disabled || isRequesting || audio2TextLoading) return
+				stopClipboardHint()
+				if (!canAddAttachment) return
 				const pasted = event.clipboardData.files
 				if (!pasted.length) return
 				event.preventDefault()
 				event.stopPropagation()
 				if (pasted.length > 1) { message.warning('请逐个粘贴文件'); return }
-				void handleUpload(pasted.item(0) as RcFile)
+				const file = pasted.item(0)
+				if (file) void handleUpload(file)
+			}}
+			onDragOver={event => {
+				if (canAddAttachment && event.dataTransfer.types.includes('Files')) event.preventDefault()
+			}}
+			onDrop={event => {
+				if (!canAddAttachment || !event.dataTransfer.files.length) return
+				event.preventDefault()
+				if (event.dataTransfer.files.length > 1) { message.warning('请逐个拖入文件'); return }
+				const file = event.dataTransfer.files.item(0)
+				if (file) void handleUpload(file)
 			}}
 		>
+		<input type="file" ref={filePicker} hidden accept={allowedFileTypes.map(type => `.${type}`).join(',')}
+			onChange={event => {
+				const file = event.target.files?.item(0)
+				event.target.value = ''
+				if (canAddAttachment && file) void handleUpload(file)
+			}}
+		/>
 		<Sender
 			ref={senderRef}
 			allowSpeech={allowSpeechConfig}
@@ -369,19 +392,6 @@ export const MessageSender = (props: IMessageSenderProps) => {
 			loading={isRequesting}
 			disabled={disabled || audio2TextLoading}
 			className={`hub-composer ${className ?? ''}`}
-			onPasteFile={
-				enableFileUpload
-					? (files: FileList) => {
-							const firstFile = files.item(0)
-							if (!firstFile) return
-							if (files?.length > 1) {
-								message.warning('暂不支持一次性上传多个文件，请逐个上传')
-								return
-							}
-							void handleUpload(firstFile as RcFile)
-						}
-					: undefined
-			}
 			onSubmit={submitMessage}
 			onKeyDown={event => {
 				if (imageOnly && canSubmitImage && event.key === 'Enter' && !event.nativeEvent.isComposing
@@ -393,7 +403,7 @@ export const MessageSender = (props: IMessageSenderProps) => {
 			}}
 			footer={(defaultActions, { components: { SendButton, SpeechButton } }) => (
 				<div className="flex items-center justify-between gap-2 px-2 pb-2">
-					<div>
+					<div className="flex items-center gap-2">
 						{enableFileUpload && (
 							<Badge dot={files.length > 0 && !open}>
 								<Button type="text" className="!rounded-full" aria-label={open ? '收起附件' : '打开附件'}
@@ -401,6 +411,9 @@ export const MessageSender = (props: IMessageSenderProps) => {
 									onClick={() => setOpen(!open)} />
 							</Badge>
 						)}
+						{readingClipboard && <span role="status" className="text-theme-desc text-xs">
+							<LoadingOutlined spin className="mr-1" /> 正在读取剪贴板…
+						</span>}
 					</div>
 					{isRequesting ? defaultActions : (
 						<div className="flex items-center gap-2">
